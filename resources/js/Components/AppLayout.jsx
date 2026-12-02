@@ -300,17 +300,22 @@ export default function AppLayout({ title, subtitle, children, actions }) {
                                                 }}
                                                 className={cn(
                                                     'flex w-full gap-2.5 border-b border-slate-50 px-4 py-3 text-left transition hover:bg-slate-50',
-                                                    !notification.read_at && 'bg-brand-50/40',
+                                                    !notification.read_at && (notification.type === 'success' ? 'bg-emerald-50/70' : 'bg-brand-50/40'),
                                                 )}
                                             >
                                                 <span
                                                     className={cn(
                                                         'mt-1 size-1.5 shrink-0 rounded-full',
-                                                        notification.read_at ? 'bg-slate-300' : 'bg-brand-500',
+                                                        notification.read_at
+                                                            ? 'bg-slate-300'
+                                                            : (notification.type === 'success' ? 'bg-emerald-500' : 'bg-brand-500'),
                                                     )}
                                                 />
                                                 <span className="min-w-0">
-                                                    <span className="block truncate text-xs font-semibold text-slate-800">
+                                                    <span className={cn(
+                                                        'block truncate text-xs font-semibold',
+                                                        notification.type === 'success' && !notification.read_at ? 'text-emerald-800' : 'text-slate-800',
+                                                    )}>
                                                         {notification.title}
                                                     </span>
                                                     <span className="mt-0.5 line-clamp-2 block text-[11px] text-slate-500">

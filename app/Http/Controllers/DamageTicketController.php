@@ -54,10 +54,25 @@ class DamageTicketController extends Controller
             ->groupBy('status')
             ->pluck('total', 'status');
 
+        $myResolvedTickets = DamageTicket::query()
+            ->with(['asset:id,code,name', 'room:id,name', 'technician:id,name'])
+            ->where('reporter_id', $request->user()->id)
+            ->where('status', 'selesai')
+            ->latest('resolved_at')
+            ->limit(4)
+            ->get();
+
+        $myResolvedCount = DamageTicket::query()
+            ->where('reporter_id', $request->user()->id)
+            ->where('status', 'selesai')
+            ->count();
+
         return Inertia::render('Tickets/Index', [
             'tickets' => $tickets,
             'filters' => $filters,
             'counts' => $counts,
+            'myResolvedTickets' => $myResolvedTickets,
+            'myResolvedCount' => $myResolvedCount,
             'statuses' => DamageTicket::STATUSES,
             'urgencies' => DamageTicket::URGENCIES,
             'assets' => Asset::with(['category:id,name', 'room:id,name'])
@@ -167,10 +182,11 @@ class DamageTicketController extends Controller
 
         $oldStatus = $ticket->status;
         $asset = $ticket->asset ? Asset::with('stock')->find($ticket->asset_id) : null;
+        $technicianId = $data['technician_id'] ?? $ticket->technician_id ?? $request->user()->id;
 
         $ticket->update([
             'status' => $data['status'],
-            'technician_id' => $data['technician_id'] ?? $ticket->technician_id,
+            'technician_id' => $technicianId,
             'cost' => $data['cost'] ?? $ticket->cost,
             'repair_notes' => $data['repair_notes'] ?? $ticket->repair_notes,
             'urgency' => $data['urgency'] ?? $ticket->urgency,
@@ -185,12 +201,15 @@ class DamageTicketController extends Controller
         AuditLogger::log('status', 'tiket_kerusakan', $ticket->id, "Memperbarui tiket {$ticket->code}: {$oldStatus} → {$data['status']}", ['status' => $oldStatus], ['status' => $data['status']]);
 
         if ($ticket->reporter_id) {
+            $isResolved = $data['status'] === 'selesai';
             Notifier::send(
                 $ticket->reporter,
-                'Status laporan kerusakan diperbarui',
-                "Tiket {$ticket->code} \"{$ticket->title}\" kini berstatus {$ticket->statusLabel()}.",
+                $isResolved ? 'Laporan kerusakan selesai diperbaiki' : 'Status laporan kerusakan diperbarui',
+                $isResolved
+                    ? "Tiket {$ticket->code} \"{$ticket->title}\" telah diperiksa dan dinyatakan selesai oleh {$request->user()->name}."
+                    : "Tiket {$ticket->code} \"{$ticket->title}\" kini berstatus {$ticket->statusLabel()}.",
                 route('tickets.show', $ticket),
-                $data['status'] === 'selesai' ? 'success' : 'info',
+                $isResolved ? 'success' : 'info',
             );
         }
 

@@ -212,6 +212,25 @@ class DashboardController extends Controller
                 ])
             : collect();
 
+        $resolvedMyReports = $user
+            ? DamageTicket::query()
+                ->with(['asset:id,code,name', 'room:id,name', 'technician:id,name'])
+                ->where('reporter_id', $user->id)
+                ->where('status', 'selesai')
+                ->latest('resolved_at')
+                ->limit(4)
+                ->get()
+                ->map(fn (DamageTicket $t) => [
+                    'id' => $t->id,
+                    'code' => $t->code,
+                    'title' => $t->title,
+                    'asset_name' => $t->asset?->name,
+                    'room_name' => $t->room?->name,
+                    'technician_name' => $t->technician?->name ?? 'Teknisi',
+                    'resolved_at_human' => $t->resolved_at?->diffForHumans() ?? $t->updated_at->diffForHumans(),
+                ])
+            : collect();
+
         return Inertia::render('Dashboard', [
             'kpi' => [
                 'rooms' => $rooms->count(),
@@ -236,6 +255,7 @@ class DashboardController extends Controller
             'lowStocks' => $lowStocks,
             'todayBookings' => $todayBookings,
             'pendingDamageReports' => $pendingDamageReports,
+            'resolvedMyReports' => $resolvedMyReports,
             'canViewDamageAlerts' => $isTechnicianOrSuperAdmin,
             'filters' => $filters,
             'filterOptions' => [

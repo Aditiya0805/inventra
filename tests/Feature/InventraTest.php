@@ -405,4 +405,51 @@ class InventraTest extends TestCase
                 ->where('canViewDamageAlerts', false)
                 ->has('pendingDamageReports', 0));
     }
+
+    public function test_resolved_ticket_shows_completed_status_and_notification_for_reporter(): void
+    {
+        $guru = User::where('email', 'guru@inventra.sch.id')->firstOrFail();
+        $teknisi = User::where('role', 'teknisi')->firstOrFail();
+        $room = Room::firstOrFail();
+
+        $this->actingAs($guru)->post('/tiket', [
+            'room_id' => $room->id,
+            'title' => 'Uji Selesai Oleh Teknisi',
+            'description' => 'Lampu ruang kelas berkedip',
+            'urgency' => 'tinggi',
+        ])->assertRedirect();
+
+        $ticket = DamageTicket::where('title', 'Uji Selesai Oleh Teknisi')->firstOrFail();
+
+        // Teknisi menandai selesai tanpa mengisi technician_id manual
+        $this->actingAs($teknisi)->put("/tiket/{$ticket->id}", [
+            'status' => 'selesai',
+            'repair_notes' => 'Lampu sudah diganti dan menyala normal',
+        ])->assertRedirect();
+
+        $ticket->refresh();
+        $this->assertSame('selesai', $ticket->status);
+        $this->assertSame($teknisi->id, $ticket->technician_id);
+        $this->assertNotNull($ticket->resolved_at);
+
+        $this->assertDatabaseHas('app_notifications', [
+            'user_id' => $guru->id,
+            'type' => 'success',
+            'title' => 'Laporan kerusakan selesai diperbaiki',
+        ]);
+
+        // Pelapor melihat daftar tiket dan dashboard menampilkan laporan selesai
+        $this->actingAs($guru)->get('/tiket')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Tickets/Index')
+                ->where('myResolvedCount', fn ($count) => $count >= 1)
+                ->has('myResolvedTickets'));
+
+        $this->actingAs($guru)->get('/dashboard')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Dashboard')
+                ->has('resolvedMyReports'));
+    }
 }

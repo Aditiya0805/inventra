@@ -69,8 +69,10 @@ export default function TicketShow({ ticket, technicians, statuses, urgencies, t
                 title={ticket.title}
                 badge={
                     <>
-                        <Badge status={ticket.status} />
-                        <Badge status={ticket.urgency} />
+                        <Badge status={ticket.status} dot />
+                        <Badge color={ticket.status === 'selesai' ? 'slate' : undefined} status={ticket.status === 'selesai' ? undefined : ticket.urgency}>
+                            {ticket.status === 'selesai' ? (urgencies[ticket.urgency] ?? ticket.urgency) : undefined}
+                        </Badge>
                     </>
                 }
                 description={`${ticket.code} · Dilaporkan ${formatDateTime(ticket.created_at)} oleh ${ticket.reporter?.name ?? '—'}`}
@@ -82,6 +84,24 @@ export default function TicketShow({ ticket, technicians, statuses, urgencies, t
                     )
                 }
             />
+
+            {ticket.status === 'selesai' && (
+                <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50/90 via-teal-50/50 to-emerald-50/90 p-4 shadow-xs">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white shadow-sm shadow-emerald-600/20">
+                        <CheckCircle2 className="size-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-emerald-950">
+                            Laporan Sudah Diperiksa &amp; Selesai Ditangani
+                        </p>
+                        <p className="mt-0.5 text-xs text-emerald-800">
+                            Ditangani oleh <span className="font-semibold">{ticket.technician?.name ?? 'Teknisi'}</span>
+                            {ticket.resolved_at ? ` · Diselesaikan pada ${formatDateTime(ticket.resolved_at)}` : ''}. Fasilitas/aset telah kembali siap digunakan.
+                        </p>
+                    </div>
+                    <Badge status="selesai" dot>Selesai</Badge>
+                </div>
+            )}
 
             <div className="grid gap-5 xl:grid-cols-3">
                 <div className="min-w-0 space-y-5 xl:col-span-2">
@@ -120,8 +140,14 @@ export default function TicketShow({ ticket, technicians, statuses, urgencies, t
                             </div>
 
                             {ticket.repair_notes && (
-                                <div className="mt-4 rounded-xl border border-brand-100 bg-brand-50/50 px-4 py-3">
-                                    <p className="flex items-center gap-1.5 text-[10px] font-bold tracking-wide text-brand-700 uppercase">
+                                <div className={ticket.status === 'selesai'
+                                    ? 'mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3'
+                                    : 'mt-4 rounded-xl border border-brand-100 bg-brand-50/50 px-4 py-3'
+                                }>
+                                    <p className={ticket.status === 'selesai'
+                                        ? 'flex items-center gap-1.5 text-[10px] font-bold tracking-wide text-emerald-700 uppercase'
+                                        : 'flex items-center gap-1.5 text-[10px] font-bold tracking-wide text-brand-700 uppercase'
+                                    }>
                                         <MessageSquare className="size-3" /> Catatan perbaikan
                                     </p>
                                     <p className="mt-1 whitespace-pre-line text-xs text-slate-700">{ticket.repair_notes}</p>
@@ -136,8 +162,11 @@ export default function TicketShow({ ticket, technicians, statuses, urgencies, t
                             <ol className="relative space-y-5 border-l border-slate-200 pl-5">
                                 {timeline.map((item, index) => (
                                     <li key={index} className="relative">
-                                        <span className="absolute top-0.5 -left-[27px] grid size-3.5 place-items-center rounded-full border-2 border-white bg-brand-600 ring-2 ring-brand-100" />
-                                        <p className="text-xs font-semibold text-slate-800">{item.label}</p>
+                                        <span className={item.label === 'Selesai'
+                                            ? 'absolute top-0.5 -left-[27px] grid size-3.5 place-items-center rounded-full border-2 border-white bg-emerald-600 ring-2 ring-emerald-100'
+                                            : 'absolute top-0.5 -left-[27px] grid size-3.5 place-items-center rounded-full border-2 border-white bg-brand-600 ring-2 ring-brand-100'
+                                        } />
+                                        <p className={item.label === 'Selesai' ? 'text-xs font-bold text-emerald-700' : 'text-xs font-semibold text-slate-800'}>{item.label}</p>
                                         <p className="mt-0.5 text-[10px] text-slate-400">{formatDateTime(item.at)}</p>
                                         {item.note && <p className="mt-1 text-[11px] text-slate-500">{item.note}</p>}
                                     </li>

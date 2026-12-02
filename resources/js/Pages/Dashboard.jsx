@@ -114,6 +114,7 @@ export default function Dashboard({
     lowStocks,
     todayBookings,
     pendingDamageReports = [],
+    resolvedMyReports = [],
     canViewDamageAlerts = false,
     filters,
     filterOptions,
@@ -218,6 +219,66 @@ export default function Dashboard({
                                 <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-[10px] text-slate-400">
                                     <span>Pelapor: {report.reporter_name}</span>
                                     <span>{report.created_at_human}</span>
+                                </div>
+                            </Link>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {resolvedMyReports.length > 0 && (
+                <div className="mb-5 overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50/90 via-teal-50/50 to-emerald-50/90 p-4 shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white shadow-md shadow-emerald-600/20">
+                                <CheckCircle2 className="size-5" />
+                            </div>
+                            <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h3 className="text-sm font-bold text-slate-900">
+                                        Laporan Kerusakan Anda Sudah Selesai
+                                    </h3>
+                                    <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                                        {resolvedMyReports.length} selesai diperiksa
+                                    </span>
+                                </div>
+                                <p className="mt-0.5 text-xs text-emerald-900/75">
+                                    Laporan yang Anda ajukan telah diperiksa dan dinyatakan selesai oleh teknisi.
+                                </p>
+                            </div>
+                        </div>
+
+                        <Link
+                            href="/tiket?mine=1&status=selesai"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 hover:shadow"
+                        >
+                            Lihat Laporan Saya <ArrowRight className="size-3.5" />
+                        </Link>
+                    </div>
+
+                    <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                        {resolvedMyReports.map((report) => (
+                            <Link
+                                key={report.id}
+                                href={`/tiket/${report.id}`}
+                                className="group relative rounded-xl border border-emerald-200 bg-white/95 p-3 shadow-xs transition hover:border-emerald-400 hover:shadow-sm"
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="font-mono text-[10px] font-bold text-emerald-700">
+                                        {report.code}
+                                    </span>
+                                    <Badge status="selesai" dot />
+                                </div>
+                                <p className="mt-1 line-clamp-1 text-xs font-semibold text-slate-800 group-hover:text-emerald-700">
+                                    {report.title}
+                                </p>
+                                <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">
+                                    {report.asset_name ? report.asset_name : report.room_name ?? 'Fasilitas madrasah'}
+                                    {report.room_name && report.asset_name ? ` · ${report.room_name}` : ''}
+                                </p>
+                                <div className="mt-2 flex items-center justify-between border-t border-emerald-100 pt-2 text-[10px] text-emerald-700">
+                                    <span>Teknisi: {report.technician_name}</span>
+                                    <span>{report.resolved_at_human}</span>
                                 </div>
                             </Link>
                         ))}
@@ -382,23 +443,39 @@ export default function Dashboard({
                     />
                     <div className="divide-y divide-slate-50">
                         {recentTickets.length === 0 && <p className="px-5 py-10 text-center text-xs text-slate-400">Belum ada tiket kerusakan.</p>}
-                        {recentTickets.map((ticket) => (
-                            <Link key={ticket.id} href={`/tiket/${ticket.id}`} className="flex items-center gap-3 px-5 py-3 transition hover:bg-slate-50">
-                                <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', ticket.urgency === 'tinggi' ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-500')}>
-                                    <Wrench className="size-3.5" />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                    <p className="truncate text-xs font-semibold text-slate-800">{ticket.title}</p>
-                                    <p className="mt-0.5 truncate text-[10px] text-slate-500">
-                                        {ticket.asset?.name ?? ticket.room?.name ?? 'Umum'} · {ticket.code} · {ticket.reporter?.name}
-                                    </p>
-                                </div>
-                                <div className="flex shrink-0 flex-col items-end gap-1">
-                                    <Badge status={ticket.status} />
-                                    <span className="text-[9px] text-slate-400">{formatDateTime(ticket.created_at)}</span>
-                                </div>
-                            </Link>
-                        ))}
+                        {recentTickets.map((ticket) => {
+                            const isResolved = ticket.status === 'selesai';
+
+                            return (
+                                <Link
+                                    key={ticket.id}
+                                    href={`/tiket/${ticket.id}`}
+                                    className={cn(
+                                        'flex items-center gap-3 px-5 py-3 transition',
+                                        isResolved ? 'bg-emerald-50/45 hover:bg-emerald-50/80' : 'hover:bg-slate-50',
+                                    )}
+                                >
+                                    <span className={cn(
+                                        'grid size-8 shrink-0 place-items-center rounded-lg',
+                                        isResolved
+                                            ? 'bg-emerald-100 text-emerald-700'
+                                            : (ticket.urgency === 'tinggi' ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-500'),
+                                    )}>
+                                        {isResolved ? <CheckCircle2 className="size-3.5" /> : <Wrench className="size-3.5" />}
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate text-xs font-semibold text-slate-800">{ticket.title}</p>
+                                        <p className="mt-0.5 truncate text-[10px] text-slate-500">
+                                            {ticket.asset?.name ?? ticket.room?.name ?? 'Umum'} · {ticket.code} · {ticket.reporter?.name}
+                                        </p>
+                                    </div>
+                                    <div className="flex shrink-0 flex-col items-end gap-1">
+                                        <Badge status={ticket.status} dot />
+                                        <span className="text-[9px] text-slate-400">{formatDateTime(ticket.created_at)}</span>
+                                    </div>
+                                </Link>
+                            );
+                        })}
                     </div>
                 </Card>
 
