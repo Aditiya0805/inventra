@@ -17,16 +17,29 @@ class RoomBookingController extends Controller
 {
     public function index(Request $request): Response
     {
+        $user = $request->user();
         $date = $request->filled('date') ? Carbon::parse($request->input('date')) : now();
         $weekStart = $date->copy()->startOfWeek(Carbon::MONDAY)->startOfDay();
         $weekEnd = $weekStart->copy()->endOfWeek(Carbon::SUNDAY)->endOfDay();
 
+        $decorate = function (RoomBooking $booking) use ($user) {
+            $facilityType = $booking->room?->type === 'kelas' ? 'kelas' : 'ruangan';
+
+            return [
+                ...$booking->toArray(),
+                'facility_type' => $facilityType,
+                'can_approve' => $user?->canApproveLoanType($facilityType) ?? false,
+                'required_approver_label' => $facilityType === 'kelas' ? 'Super Admin' : 'Admin Sarpras',
+            ];
+        };
+
         $bookings = RoomBooking::query()
-            ->with(['room:id,name,code,building_id', 'room.building:id,name', 'user:id,name'])
+            ->with(['room:id,name,code,type,building_id', 'room.building:id,name', 'user:id,name'])
             ->whereBetween('starts_at', [$weekStart, $weekEnd])
             ->when($request->integer('room_id'), fn ($q, $v) => $q->where('room_id', $v))
             ->orderBy('starts_at')
-            ->get();
+            ->get()
+            ->map($decorate);
 
         $days = collect(range(0, 6))->map(function (int $offset) use ($weekStart) {
             return [
@@ -37,10 +50,11 @@ class RoomBookingController extends Controller
             ];
         });
 
-        $pending = RoomBooking::with(['room:id,name', 'user:id,name'])
+        $pending = RoomBooking::with(['room:id,name,type', 'user:id,name'])
             ->where('status', 'menunggu')
             ->orderBy('starts_at')
-            ->get();
+            ->get()
+            ->map($decorate);
 
         return Inertia::render('Bookings/Index', [
             'bookings' => $bookings,
@@ -49,7 +63,7 @@ class RoomBookingController extends Controller
             'weekStart' => $weekStart->toDateString(),
             'weekEnd' => $weekEnd->toDateString(),
             'pending' => $pending,
-            'rooms' => Room::with('building:id,name')->orderBy('name')->get(['id', 'name', 'code', 'building_id', 'status']),
+            'rooms' => Room::with('building:id,name')->orderBy('name')->get(['id', 'name', 'code', 'type', 'building_id', 'status']),
             'filterRoom' => $request->integer('room_id') ?: null,
             'today' => now()->toDateString(),
         ]);
@@ -66,15 +80,20 @@ class RoomBookingController extends Controller
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
         ]);
 
+        $room = Room::findOrFail($data['room_id']);
+        $facilityType = $room->type === 'kelas' ? 'kelas' : 'ruangan';
+        $user = $request->user();
+        $autoApprove = $user->canApproveLoanType($facilityType);
+
         $startsAt = Carbon::parse($data['date'].' '.$data['start_time']);
         $endsAt = Carbon::parse($data['date'].' '.$data['end_time']);
 
-        if ($startsAt->isPast() && ! $request->user()->isAdmin()) {
+        if ($startsAt->isPast() && ! $user->isAdmin()) {
             throw ValidationException::withMessages(['date' => 'Tanggal pemesanan tidak boleh di masa lalu.']);
         }
 
         $conflict = RoomBooking::query()
-            ->where('room_id', $data['room_id'])
+            ->where('room_id', $room->id)
             ->whereIn('status', ['menunggu', 'disetujui'])
             ->where('starts_at', '<', $endsAt)
             ->where('ends_at', '>', $startsAt)
@@ -86,35 +105,36 @@ class RoomBookingController extends Controller
             ]);
         }
 
-        $isAdmin = $request->user()->isAdmin();
-
         $booking = RoomBooking::create([
             'code' => RoomBooking::generateCode(),
-            'room_id' => $data['room_id'],
-            'user_id' => $request->user()->id,
+            'room_id' => $room->id,
+            'user_id' => $user->id,
             'title' => $data['title'],
             'purpose' => $data['purpose'] ?? null,
             'starts_at' => $startsAt,
             'ends_at' => $endsAt,
-            'status' => $isAdmin ? 'disetujui' : 'menunggu',
-            'approved_by' => $isAdmin ? $request->user()->id : null,
+            'status' => $autoApprove ? 'disetujui' : 'menunggu',
+            'approved_by' => $autoApprove ? $user->id : null,
         ]);
 
-        AuditLogger::log('created', 'pemesanan_ruangan', $booking->id, "Membuat pemesanan {$booking->code} untuk {$booking->room?->name}");
+        AuditLogger::log('created', 'pemesanan_ruangan', $booking->id, "Membuat pemesanan {$booking->code} untuk {$room->name}");
 
-        if (! $isAdmin) {
+        if (! $autoApprove) {
+            $approvers = $facilityType === 'kelas' ? Notifier::superAdmins() : Notifier::sarprasAdmins();
+            $approverLabel = $facilityType === 'kelas' ? 'Super Admin' : 'Admin Sarpras';
+
             Notifier::send(
-                Notifier::admins(),
+                $approvers,
                 'Pemesanan ruangan baru',
-                "{$request->user()->name} mengajukan pemesanan ruangan untuk \"{$booking->title}\".",
+                "{$user->name} mengajukan pemesanan {$room->name} untuk \"{$booking->title}\".",
                 route('bookings.index'),
                 'info',
             );
+
+            return back()->with('success', "Pemesanan dikirim dan menunggu persetujuan {$approverLabel}.");
         }
 
-        return back()->with('success', $isAdmin
-            ? 'Pemesanan ruangan berhasil dibuat.'
-            : 'Pemesanan dikirim dan menunggu persetujuan admin.');
+        return back()->with('success', 'Pemesanan ruangan berhasil dibuat.');
     }
 
     public function updateStatus(Request $request, RoomBooking $booking): RedirectResponse
@@ -123,15 +143,21 @@ class RoomBookingController extends Controller
             'status' => ['required', 'in:disetujui,ditolak,dibatalkan'],
         ]);
 
+        $booking->loadMissing('room');
         $user = $request->user();
         $status = $data['status'];
+        $facilityType = $booking->room?->type === 'kelas' ? 'kelas' : 'ruangan';
+        $canApprove = $user->canApproveLoanType($facilityType);
 
         if ($status === 'dibatalkan') {
-            if ($booking->user_id !== $user->id && ! $user->isAdmin()) {
-                abort(403);
+            if ($booking->user_id !== $user->id && ! $canApprove) {
+                abort(403, 'Anda tidak memiliki izin membatalkan pemesanan ini.');
             }
-        } elseif (! $user->isAdmin()) {
-            abort(403, 'Hanya admin yang dapat menyetujui atau menolak pemesanan.');
+        } elseif (! $canApprove) {
+            $message = $facilityType === 'kelas'
+                ? 'Hanya Super Admin yang dapat menyetujui atau menolak pemesanan ruang kelas.'
+                : 'Hanya Admin Sarpras yang dapat menyetujui atau menolak pemesanan ruangan non-kelas.';
+            abort(403, $message);
         }
 
         if ($status === 'disetujui') {
@@ -171,8 +197,11 @@ class RoomBookingController extends Controller
 
     public function destroy(Request $request, RoomBooking $booking): RedirectResponse
     {
-        if ($booking->user_id !== $request->user()->id && ! $request->user()->isAdmin()) {
-            abort(403);
+        $booking->loadMissing('room');
+        $facilityType = $booking->room?->type === 'kelas' ? 'kelas' : 'ruangan';
+
+        if ($booking->user_id !== $request->user()->id && ! $request->user()->canApproveLoanType($facilityType)) {
+            abort(403, 'Anda tidak memiliki izin menghapus pemesanan ini.');
         }
 
         $code = $booking->code;

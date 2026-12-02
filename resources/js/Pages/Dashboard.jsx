@@ -121,7 +121,8 @@ export default function Dashboard({
     today,
 }) {
     const { auth } = usePage().props;
-    const isAdmin = auth?.user?.is_admin;
+    const can = auth?.user?.can ?? {};
+    const user = auth?.user;
     const seatPercent = percentage(seats.dipakai, seats.total);
     const damagedPercent = percentage(kpi.damaged, kpi.total_assets);
 
@@ -134,17 +135,28 @@ export default function Dashboard({
                 description={`Pantau kondisi aset dan fasilitas sekolah secara menyeluruh. Hari ini ${today}.`}
                 actions={
                     <>
-                        {isAdmin && (
+                        {can.manage_assets && (
                             <Link href="/aset/create" className={buttonClass('secondary', 'md')}>
                                 <Plus className="size-4" /> Tambah Aset
                             </Link>
                         )}
-                        <Link href="/tiket?create=1" className={buttonClass('primary', 'md')}>
-                            <AlertTriangle className="size-4" /> Laporkan Kerusakan
-                        </Link>
+                        {can.report_damage && (
+                            <Link href="/tiket?create=1" className={buttonClass('primary', 'md')}>
+                                <AlertTriangle className="size-4" /> Laporkan Kerusakan
+                            </Link>
+                        )}
                     </>
                 }
             />
+
+            {user?.role_summary && (
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-brand-100 bg-brand-50/70 px-4 py-2.5 text-xs text-brand-900">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Badge color="brand">{user.role_label}</Badge>
+                        <span className="font-medium text-slate-700">{user.role_summary}</span>
+                    </div>
+                </div>
+            )}
 
             {canViewDamageAlerts && pendingDamageReports.length > 0 && (
                 <div className="mb-5 overflow-hidden rounded-2xl border border-rose-200 bg-gradient-to-r from-rose-50/90 via-amber-50/60 to-rose-50/90 p-4 shadow-xs">
@@ -405,7 +417,7 @@ export default function Dashboard({
                                     <PackageOpen className="size-3.5" />
                                 </span>
                                 <div className="min-w-0 flex-1">
-                                    <p className="truncate text-xs font-semibold text-slate-800">{loan.asset?.name}</p>
+                                    <p className="truncate text-xs font-semibold text-slate-800">{loan.facility_name ?? loan.asset?.name ?? 'Fasilitas'}</p>
                                     <p className="text-[10px] text-slate-500">{loan.borrower?.name}</p>
                                 </div>
                                 <Badge color={loan.is_overdue ? 'rose' : 'amber'}>

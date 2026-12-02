@@ -49,4 +49,19 @@ class Notifier
     {
         return self::role(['super_admin', 'admin_sarpras']);
     }
+
+    public static function superAdmins(): Collection
+    {
+        return self::role(['super_admin']);
+    }
+
+    public static function sarprasAdmins(): Collection
+    {
+        return self::role(['admin_sarpras']);
+    }
+
+    public static function technicians(): Collection
+    {
+        return self::role(['teknisi']);
+    }
 }

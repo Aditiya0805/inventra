@@ -26,7 +26,8 @@ import { formatDateTime, formatNumber, percentage } from '../../lib/utils';
 
 export default function RoomShow({ room, assets, summary, byCategory, bookings, tickets, mutations, qrUrl }) {
     const { auth } = usePage().props;
-    const isAdmin = auth?.user?.is_admin;
+    const can = auth?.user?.can ?? {};
+    const canManage = Boolean(can.manage_rooms);
 
     const seats = assets
         .filter((asset) => asset.category?.slug === 'kursi')
@@ -64,10 +65,12 @@ export default function RoomShow({ room, assets, summary, byCategory, bookings, 
                         <Link href={`/aset/labels?room_id=${room.id}`} target="_blank" className={buttonClass('secondary', 'md')}>
                             <Printer className="size-4" /> Label Aset
                         </Link>
-                        <Link href={`/tiket?create=1&room_id=${room.id}`} className={buttonClass('secondary', 'md')}>
-                            <AlertTriangle className="size-4" /> Laporkan Kerusakan
-                        </Link>
-                        {isAdmin && (
+                        {can.report_damage && (
+                            <Link href={`/tiket?create=1&room_id=${room.id}`} className={buttonClass('secondary', 'md')}>
+                                <AlertTriangle className="size-4" /> Laporkan Kerusakan
+                            </Link>
+                        )}
+                        {canManage && (
                             <Link href={`/ruangan/${room.id}/edit`} className={buttonClass('primary', 'md')}>
                                 <Pencil className="size-4" /> Ubah Ruangan
                             </Link>

@@ -38,6 +38,10 @@ class HandleInertiaRequests extends Middleware
                     'job_title' => $user->job_title,
                     'is_admin' => $user->isAdmin(),
                     'is_super_admin' => $user->isSuperAdmin(),
+                    'is_sarpras' => $user->isSarpras(),
+                    'is_technician' => $user->isTechnician(),
+                    'role_summary' => $user->roleSummary(),
+                    'can' => $user->permissions(),
                 ] : null,
             ],
             'flash' => [

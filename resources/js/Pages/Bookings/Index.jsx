@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, DoorOpen, Plus, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, DoorOpen, Plus, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import AppLayout from '../../Components/AppLayout';
 import Badge from '../../Components/Badge';
@@ -30,7 +30,8 @@ const STATUS_ACCENT = {
 
 export default function BookingsIndex({ bookings, days, weekLabel, weekStart, pending, rooms, filterRoom, today }) {
     const { auth } = usePage().props;
-    const isAdmin = auth?.user?.is_admin;
+    const can = auth?.user?.can ?? {};
+    const canRequest = Boolean(can.request_loans);
     const [open, setOpen] = useState(false);
 
     const form = useForm({
@@ -41,6 +42,11 @@ export default function BookingsIndex({ bookings, days, weekLabel, weekStart, pe
         start_time: '08:00',
         end_time: '10:00',
     });
+
+    const selectedRoom = rooms.find((r) => String(r.id) === String(form.data.room_id));
+    const selectedIsClass = selectedRoom?.type === 'kelas';
+    const selectedAutoApprove = selectedIsClass ? Boolean(can.approve_class_loans) : Boolean(can.approve_facility_loans);
+    const selectedApproverLabel = selectedIsClass ? 'Super Admin' : 'Admin Sarpras';
 
     const go = (date, roomId = filterRoom) => {
         router.get('/pemesanan', { date, room_id: roomId || undefined }, { preserveState: true, preserveScroll: true });
@@ -79,12 +85,25 @@ export default function BookingsIndex({ bookings, days, weekLabel, weekStart, pe
                             <button type="button" onClick={() => go(shiftDate(weekStart, 7))} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><ChevronRight className="size-4" /></button>
                         </div>
                         <button type="button" onClick={() => go(today)} className={buttonClass('secondary', 'md')}>Hari ini</button>
-                        <button type="button" onClick={() => setOpen(true)} className={buttonClass('primary', 'md')}>
-                            <Plus className="size-4" /> Buat Pemesanan
-                        </button>
+                        {canRequest && (
+                            <button type="button" onClick={() => setOpen(true)} className={buttonClass('primary', 'md')}>
+                                <Plus className="size-4" /> Buat Pemesanan
+                            </button>
+                        )}
                     </>
                 }
             />
+
+            {(can.approve_class_loans || can.approve_facility_loans) && (
+                <div className="mb-4 flex items-center gap-3 rounded-2xl border border-brand-100 bg-brand-50/70 px-4 py-2.5 text-xs text-slate-700">
+                    <ShieldCheck className="size-4 shrink-0 text-brand-600" />
+                    <span>
+                        {can.approve_class_loans
+                            ? 'Super Admin hanya menyetujui/menolak pemesanan bertipe Ruang Kelas. Ruangan non-kelas diproses Admin Sarpras.'
+                            : 'Admin Sarpras menyetujui/menolak pemesanan Ruangan Khusus & Lab (non-kelas). Pemesanan Ruang Kelas diproses Super Admin.'}
+                    </span>
+                </div>
+            )}
 
             <div className="mb-4 flex flex-wrap items-center gap-3">
                 <select
@@ -120,7 +139,7 @@ export default function BookingsIndex({ bookings, days, weekLabel, weekStart, pe
                                             <p className="mt-0.5 line-clamp-2 text-[10px] font-semibold leading-tight text-slate-800">{booking.title}</p>
                                             <p className="mt-0.5 truncate text-[9px] text-slate-500">{booking.room?.name}</p>
                                             <p className="truncate text-[9px] text-slate-400">{booking.user?.name}</p>
-                                            {isAdmin && booking.status === 'menunggu' && (
+                                            {booking.can_approve && booking.status === 'menunggu' && (
                                                 <div className="mt-1 flex gap-1">
                                                     <button type="button" onClick={() => updateStatus(booking, 'disetujui')} className="rounded bg-emerald-600 p-0.5 text-white" title="Setujui"><Check className="size-2.5" /></button>
                                                     <button type="button" onClick={() => updateStatus(booking, 'ditolak')} className="rounded bg-rose-500 p-0.5 text-white" title="Tolak"><X className="size-2.5" /></button>
@@ -149,13 +168,13 @@ export default function BookingsIndex({ bookings, days, weekLabel, weekStart, pe
                                         <p className="truncate text-xs font-semibold text-slate-800">{booking.title}</p>
                                         <p className="text-[10px] text-slate-500">{booking.room?.name} · {booking.user?.name} · {dateKey(booking.starts_at)} {formatTime(booking.starts_at)}–{formatTime(booking.ends_at)}</p>
                                     </div>
-                                    {isAdmin ? (
+                                    {booking.can_approve ? (
                                         <div className="flex gap-1.5">
                                             <button type="button" onClick={() => updateStatus(booking, 'disetujui')} className={buttonClass('success', 'xs')}><Check className="size-3" /> Setujui</button>
                                             <button type="button" onClick={() => updateStatus(booking, 'ditolak')} className={buttonClass('secondary', 'xs')}>Tolak</button>
                                         </div>
                                     ) : (
-                                        <Badge color="amber">Menunggu</Badge>
+                                        <Badge color="amber">Menunggu {booking.required_approver_label}</Badge>
                                     )}
                                 </div>
                             ))}
@@ -205,7 +224,9 @@ export default function BookingsIndex({ bookings, days, weekLabel, weekStart, pe
                     </div>
                     <Textarea label="Tujuan / keterangan" rows={2} value={form.data.purpose} onChange={(e) => form.setData('purpose', e.target.value)} error={form.errors.purpose} />
                     <p className="rounded-lg bg-slate-50 px-3 py-2 text-[10px] text-slate-500">
-                        {isAdmin ? 'Sebagai admin, pemesanan langsung disetujui.' : 'Pemesanan akan menunggu persetujuan admin sarana prasarana.'}
+                        {selectedAutoApprove
+                            ? `Sesuai wewenang Anda (${selectedApproverLabel}), pemesanan langsung disetujui.`
+                            : `Pemesanan ruangan ini akan dikirim ke ${selectedApproverLabel} untuk diverifikasi.`}
                     </p>
                 </form>
             </Modal>

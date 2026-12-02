@@ -1,7 +1,6 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
-    BookOpen,
     Building2,
     Check,
     CheckCircle2,
@@ -13,6 +12,7 @@ import {
     Plus,
     RotateCcw,
     Search,
+    ShieldCheck,
     Trash2,
     Undo2,
     X,
@@ -45,13 +45,20 @@ const CATEGORY_TONE = {
     aset: 'bg-slate-50 text-slate-700 border-slate-200',
 };
 
-export default function LoansIndex({ loans, filters, availableFacilities = [], users = [], stats, statuses }) {
+export default function LoansIndex({
+    loans,
+    filters,
+    availableFacilities = [],
+    users = [],
+    stats,
+    statuses,
+    borrowableTypes = {},
+}) {
     const { auth } = usePage().props;
     const user = auth?.user;
-    const isAdmin = user?.is_admin;
-    const isTechnician = user?.role === 'teknisi';
-    const canOperate = isAdmin || isTechnician;
-    const canRequest = user?.role !== 'viewer';
+    const can = user?.can ?? {};
+    const isAdmin = Boolean(user?.is_admin);
+    const canRequest = Boolean(can.request_loans);
 
     const [open, setOpen] = useState(false);
     const [confirm, setConfirm] = useState(null);
@@ -76,6 +83,14 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
     const selectedFacility = availableFacilities.find(
         (f) => String(f.id) === String(form.data.facility_id)
     );
+
+    const selectedWillAutoApprove = selectedFacility
+        ? (selectedFacility.category === 'kelas'
+            ? Boolean(can.approve_class_loans)
+            : Boolean(can.approve_facility_loans))
+        : false;
+
+    const selectedApproverLabel = selectedFacility?.category === 'kelas' ? 'Super Admin' : 'Admin Sarpras';
 
     const applyFilter = (key, value) => {
         router.get(
@@ -170,8 +185,28 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
                 }
             />
 
+            {(can.approve_class_loans || can.approve_facility_loans) && (
+                <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-brand-100 bg-brand-50/70 px-4 py-3 text-xs text-slate-700">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-brand-600 text-white">
+                        <ShieldCheck className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-slate-900">
+                            {can.approve_class_loans
+                                ? 'Wewenang Super Admin: Persetujuan Peminjaman Ruang Kelas'
+                                : 'Wewenang Admin Sarpras: Persetujuan Peminjaman Ruangan & Gedung'}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-600">
+                            {can.approve_class_loans
+                                ? `Anda dapat menyetujui, menolak, atau menyelesaikan peminjaman kategori Ruang Kelas (${stats.pending_class ?? 0} menunggu). Peminjaman Ruangan & Gedung diproses oleh Admin Sarpras.`
+                                : `Anda dapat menyetujui, menolak, atau menyelesaikan peminjaman kategori Ruangan & Gedung (${stats.pending_facility ?? 0} menunggu). Peminjaman Ruang Kelas diproses oleh Super Admin.`}
+                        </p>
+                    </div>
+                </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="Menunggu" value={formatNumber(stats.pending)} hint="Perlu persetujuan admin" icon={Clock} tone="amber" />
+                <StatCard label="Menunggu" value={formatNumber(stats.pending)} hint="Perlu persetujuan" icon={Clock} tone="amber" />
                 <StatCard label="Aktif Dipakai" value={formatNumber(stats.active)} hint="Sedang digunakan" icon={PackageCheck} tone="indigo" />
                 <StatCard label="Terlambat" value={formatNumber(stats.overdue)} hint="Melewati batas waktu" icon={AlertTriangle} tone="rose" />
                 <StatCard label="Selesai" value={formatNumber(stats.returned)} hint="Sudah dikembalikan" icon={CheckCircle2} tone="emerald" />
@@ -193,6 +228,16 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
                             className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pr-3 pl-8.5 text-xs text-slate-700 placeholder:text-slate-400 focus:border-brand-400 focus:bg-white focus:outline-none"
                         />
                     </div>
+                    <select
+                        value={filters.type ?? ''}
+                        onChange={(event) => applyFilter('type', event.target.value)}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-600 focus:border-brand-400 focus:outline-none"
+                    >
+                        <option value="">Semua fasilitas</option>
+                        {Object.entries(borrowableTypes).map(([key, label]) => (
+                            <option key={key} value={key}>{label}</option>
+                        ))}
+                    </select>
                     <select
                         value={filters.status ?? ''}
                         onChange={(event) => applyFilter('status', event.target.value)}
@@ -293,7 +338,7 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
                                             </td>
                                             <td className="px-5 py-3">
                                                 <div className="flex flex-wrap items-center justify-end gap-1">
-                                                    {isAdmin && loan.status === 'menunggu' && (
+                                                    {loan.can_approve && (
                                                         <>
                                                             <button
                                                                 type="button"
@@ -321,7 +366,7 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
                                                             </button>
                                                         </>
                                                     )}
-                                                    {canOperate && ['disetujui', 'dipinjam'].includes(loan.status) && (
+                                                    {loan.can_return && (
                                                         <button
                                                             type="button"
                                                             onClick={() => act(loan, 'return', {
@@ -335,7 +380,7 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
                                                             <Undo2 className="size-3" /> Selesai
                                                         </button>
                                                     )}
-                                                    {isAdmin && ['menunggu', 'ditolak'].includes(loan.status) && (
+                                                    {loan.can_delete && (
                                                         <button
                                                             type="button"
                                                             onClick={() => remove(loan)}
@@ -345,8 +390,15 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
                                                             <Trash2 className="size-3.5" />
                                                         </button>
                                                     )}
-                                                    {!isAdmin && loan.status === 'menunggu' && loan.borrower_id === user?.id && (
-                                                        <span className="text-[10px] text-slate-400">Menunggu verifikasi admin</span>
+                                                    {!loan.can_approve && loan.status === 'menunggu' && (
+                                                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                                                            Wewenang {loan.required_approver_label}
+                                                        </span>
+                                                    )}
+                                                    {!loan.can_return && ['disetujui', 'dipinjam'].includes(loan.status) && (
+                                                        <span className="text-[10px] text-slate-400">
+                                                            Pantau ({loan.required_approver_label})
+                                                        </span>
                                                     )}
                                                 </div>
                                             </td>
@@ -390,7 +442,7 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
                             <option value="" disabled>Pilih Kelas, Gedung, atau Ruangan...</option>
 
                             {classes.length > 0 && (
-                                <optgroup label="── RUANG KELAS ──">
+                                <optgroup label="── RUANG KELAS (Persetujuan Super Admin) ──">
                                     {classes.map((f) => (
                                         <option key={f.id} value={f.id}>
                                             {f.name} ({f.code}) — {f.capacity}
@@ -400,7 +452,7 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
                             )}
 
                             {specialRooms.length > 0 && (
-                                <optgroup label="── RUANGAN & LABORATORIUM ──">
+                                <optgroup label="── RUANGAN & LABORATORIUM (Persetujuan Admin Sarpras) ──">
                                     {specialRooms.map((f) => (
                                         <option key={f.id} value={f.id}>
                                             {f.name} ({f.code}) — {f.location}
@@ -410,7 +462,7 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
                             )}
 
                             {buildings.length > 0 && (
-                                <optgroup label="── GEDUNG MADRASAH ──">
+                                <optgroup label="── GEDUNG MADRASAH (Persetujuan Admin Sarpras) ──">
                                     {buildings.map((f) => (
                                         <option key={f.id} value={f.id}>
                                             {f.name} ({f.code}) — {f.capacity}
@@ -511,9 +563,9 @@ export default function LoansIndex({ loans, filters, availableFacilities = [], u
                     />
 
                     <p className="rounded-lg bg-slate-50 px-3 py-2 text-[10px] text-slate-500">
-                        {isAdmin
-                            ? 'Sebagai admin, peminjaman langsung disetujui dan jadwal fasilitas akan dikunci.'
-                            : 'Pengajuan akan dikirim ke admin sarana prasarana MA Muhammadiyah untuk diverifikasi.'}
+                        {selectedWillAutoApprove
+                            ? `Sesuai wewenang Anda (${selectedApproverLabel}), peminjaman ini langsung disetujui.`
+                            : `Pengajuan untuk fasilitas ini akan dikirim ke ${selectedApproverLabel} untuk diverifikasi.`}
                     </p>
                 </form>
             </Modal>

@@ -24,7 +24,7 @@ import { cn, formatCurrency, formatNumber, percentage } from '../../lib/utils';
 
 export default function AssetsIndex({ assets, filters, summary, categories, rooms, buildings, statuses, lowStocks }) {
     const { auth } = usePage().props;
-    const isAdmin = auth?.user?.is_admin;
+    const isAdmin = Boolean(auth?.user?.can?.manage_assets);
 
     const applyFilter = (key, value) => {
         router.get('/aset', { ...filters, [key]: value || undefined }, { preserveState: true, preserveScroll: true, replace: true });

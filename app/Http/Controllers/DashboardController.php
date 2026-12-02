@@ -152,7 +152,7 @@ class DashboardController extends Controller
             ->get();
 
         $dueLoans = Loan::query()
-            ->with(['asset:id,code,name', 'borrower:id,name'])
+            ->with(['asset:id,code,name', 'room:id,name,code,type', 'building:id,name,code', 'borrower:id,name'])
             ->whereIn('status', ['disetujui', 'dipinjam'])
             ->whereDate('due_date', '<=', now()->addDays(7))
             ->orderBy('due_date')
@@ -160,6 +160,8 @@ class DashboardController extends Controller
             ->get()
             ->map(fn (Loan $loan) => [
                 ...$loan->toArray(),
+                'facility_name' => $loan->facilityName(),
+                'facility_type_label' => $loan->facilityTypeLabel(),
                 'is_overdue' => $loan->isOverdue(),
                 'days_left' => (int) now()->startOfDay()->diffInDays($loan->due_date->startOfDay(), false),
             ]);

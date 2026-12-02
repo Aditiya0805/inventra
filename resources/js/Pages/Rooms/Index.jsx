@@ -97,7 +97,7 @@ function RoomCard({ room, canManage, onDelete }) {
 
 export default function RoomsIndex({ rooms, filters, stats, buildings, types, statuses }) {
     const { auth } = usePage().props;
-    const canManage = auth?.user?.is_admin;
+    const canManage = Boolean(auth?.user?.can?.manage_rooms);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleting, setDeleting] = useState(false);
 

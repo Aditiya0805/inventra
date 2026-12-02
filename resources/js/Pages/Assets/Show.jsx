@@ -29,8 +29,12 @@ import { cn, formatCurrency, formatDate, formatDateTime, formatNumber, percentag
 
 export default function AssetShow({ asset, qrUrl, mutations, loans, tickets, rooms, statuses }) {
     const { auth } = usePage().props;
-    const isAdmin = auth?.user?.is_admin;
-    const canOperate = ['super_admin', 'admin_sarpras', 'teknisi'].includes(auth?.user?.role);
+    const can = auth?.user?.can ?? {};
+    const isAdmin = Boolean(can.manage_assets);
+    const canUpdateCondition = Boolean(can.update_asset_condition);
+    const canManageMutations = Boolean(can.manage_mutations);
+    const canReportDamage = Boolean(can.report_damage);
+    const canOperate = isAdmin || canUpdateCondition || canManageMutations || canReportDamage;
     const [stockOpen, setStockOpen] = useState(false);
     const [disposeOpen, setDisposeOpen] = useState(false);
     const [restoreConfirm, setRestoreConfirm] = useState(false);
@@ -87,7 +91,7 @@ export default function AssetShow({ asset, qrUrl, mutations, loans, tickets, roo
                         <Link href={`/aset/labels?ids=${asset.id}`} target="_blank" className={buttonClass('secondary', 'md')}>
                             <Printer className="size-4" /> Cetak Label
                         </Link>
-                        {canOperate && (
+                        {canReportDamage && (
                             <Link href={`/tiket?create=1&asset_id=${asset.id}`} className={buttonClass('secondary', 'md')}>
                                 <AlertTriangle className="size-4" /> Laporkan
                             </Link>
@@ -304,29 +308,35 @@ export default function AssetShow({ asset, qrUrl, mutations, loans, tickets, roo
                             <CardHeader title="Aksi cepat" description={isBulk ? 'Sesuaikan jumlah atau pindahkan aset' : 'Perbarui kondisi aset'} icon={Wrench} />
                             <div className="space-y-3 p-5">
                                 {isBulk ? (
-                                    <Button variant="primary" className="w-full" onClick={() => setStockOpen(true)} disabled={!isAdmin}>
-                                        Ubah jumlah per status
-                                    </Button>
-                                ) : (
-                                    <form onSubmit={updateStatus} className="space-y-3">
-                                        <Select label="Status aset" value={statusForm.data.status} onChange={(e) => statusForm.setData('status', e.target.value)} error={statusForm.errors.status}>
-                                            {Object.entries(statuses).filter(([key]) => key !== 'dihapuskan').map(([key, label]) => (
-                                                <option key={key} value={key}>{label}</option>
-                                            ))}
-                                        </Select>
-                                        <Button type="submit" variant="primary" className="w-full" loading={statusForm.processing}>
-                                            Simpan status
+                                    isAdmin && (
+                                        <Button variant="primary" className="w-full" onClick={() => setStockOpen(true)}>
+                                            Ubah jumlah per status
                                         </Button>
-                                    </form>
+                                    )
+                                ) : (
+                                    canUpdateCondition && (
+                                        <form onSubmit={updateStatus} className="space-y-3">
+                                            <Select label="Status aset" value={statusForm.data.status} onChange={(e) => statusForm.setData('status', e.target.value)} error={statusForm.errors.status}>
+                                                {Object.entries(statuses).filter(([key]) => key !== 'dihapuskan').map(([key, label]) => (
+                                                    <option key={key} value={key}>{label}</option>
+                                                ))}
+                                            </Select>
+                                            <Button type="submit" variant="primary" className="w-full" loading={statusForm.processing}>
+                                                Simpan status
+                                            </Button>
+                                        </form>
+                                    )
                                 )}
-                                {asset.room && (
+                                {canManageMutations && asset.room && (
                                     <Link href={`/mutasi?asset_id=${asset.id}`} className={buttonClass('secondary', 'sm', 'w-full')}>
                                         <ArrowLeftRight className="size-3.5" /> Mutasi ke ruangan lain
                                     </Link>
                                 )}
-                                <Link href={`/tiket?create=1&asset_id=${asset.id}`} className={buttonClass('secondary', 'sm', 'w-full')}>
-                                    <AlertTriangle className="size-3.5" /> Laporkan kerusakan
-                                </Link>
+                                {canReportDamage && (
+                                    <Link href={`/tiket?create=1&asset_id=${asset.id}`} className={buttonClass('secondary', 'sm', 'w-full')}>
+                                        <AlertTriangle className="size-3.5" /> Laporkan kerusakan
+                                    </Link>
+                                )}
                             </div>
                         </Card>
                     )}

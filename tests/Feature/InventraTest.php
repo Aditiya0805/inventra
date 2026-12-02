@@ -48,23 +48,52 @@ class InventraTest extends TestCase
     {
         $viewer = User::where('role', 'viewer')->firstOrFail();
         $guru = User::where('email', 'guru@inventra.sch.id')->firstOrFail();
-        $admin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+        $superAdmin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+        $sarpras = User::where('email', 'sarpras@inventra.sch.id')->firstOrFail();
+        $teknisi = User::where('email', 'teknisi@inventra.sch.id')->firstOrFail();
 
+        // Laporan & Log Aktivitas (khusus Super Admin; Viewer bisa Laporan saja)
         $this->actingAs($viewer)->get('/laporan')->assertOk();
         $this->actingAs($viewer)->get('/pengaturan')->assertForbidden();
         $this->actingAs($guru)->get('/laporan')->assertForbidden();
-        $this->actingAs($admin)->get('/pengaturan')->assertOk();
-        $this->actingAs($admin)->get('/log-aktivitas')->assertOk();
+        $this->actingAs($sarpras)->get('/laporan')->assertForbidden();
+        $this->actingAs($teknisi)->get('/laporan')->assertForbidden();
+        $this->actingAs($superAdmin)->get('/laporan')->assertOk();
+
+        $this->actingAs($superAdmin)->get('/log-aktivitas')->assertOk();
+        $this->actingAs($sarpras)->get('/log-aktivitas')->assertForbidden();
+        $this->actingAs($teknisi)->get('/log-aktivitas')->assertForbidden();
         $this->actingAs($guru)->get('/log-aktivitas')->assertForbidden();
+
+        // Pengaturan
+        $this->actingAs($superAdmin)->get('/pengaturan')->assertOk();
+        $this->actingAs($sarpras)->get('/pengaturan')->assertOk();
+        $this->actingAs($teknisi)->get('/pengaturan')->assertForbidden();
+
+        // Super Admin tidak bisa mengelola aset/ruangan/mutasi/gedung/kategori, tetap bisa lihat halaman list
+        $this->actingAs($superAdmin)->get('/aset')->assertOk();
+        $this->actingAs($superAdmin)->get('/aset/create')->assertForbidden();
+        $this->actingAs($superAdmin)->get('/ruangan')->assertOk();
+        $this->actingAs($superAdmin)->get('/ruangan/create')->assertForbidden();
+        $this->actingAs($superAdmin)->get('/mutasi')->assertOk();
+        $this->actingAs($superAdmin)->post('/pengaturan/gedung', ['code' => 'Z', 'name' => 'Gedung Z', 'floors_count' => 1])->assertForbidden();
+
+        // Admin Sarpras tidak bisa mengelola pengguna / profil sekolah
+        $this->actingAs($sarpras)->put('/pengaturan/profil', [
+            'school_name' => 'Uji',
+            'school_address' => 'Uji',
+            'academic_year' => '2026/2027',
+        ])->assertForbidden();
     }
 
-    public function test_admin_can_create_asset_and_dispose_it(): void
+    public function test_admin_sarpras_can_create_asset_and_dispose_it(): void
     {
-        $admin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+        $sarpras = User::where('email', 'sarpras@inventra.sch.id')->firstOrFail();
+        $superAdmin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
         $category = AssetCategory::where('tracking_type', 'individual')->firstOrFail();
         $room = Room::firstOrFail();
 
-        $response = $this->actingAs($admin)->post('/aset', [
+        $payload = [
             'name' => 'Aset Uji Fitur',
             'code' => 'UJI-TEST-001',
             'category_id' => $category->id,
@@ -73,13 +102,18 @@ class InventraTest extends TestCase
             'value' => 125000,
             'funding_source' => 'BOS',
             'status' => 'tersedia',
-        ]);
+        ];
+
+        // Super Admin tidak berwenang menambah aset
+        $this->actingAs($superAdmin)->post('/aset', $payload)->assertForbidden();
+
+        $response = $this->actingAs($sarpras)->post('/aset', $payload);
 
         $asset = Asset::where('code', 'UJI-TEST-001')->firstOrFail();
         $response->assertRedirect(route('assets.show', $asset));
         $this->assertDatabaseHas('assets', ['id' => $asset->id, 'name' => 'Aset Uji Fitur']);
 
-        $this->actingAs($admin)
+        $this->actingAs($sarpras)
             ->delete("/aset/{$asset->id}", ['reason' => 'Uji penghapusan aset'])
             ->assertRedirect(route('assets.index'));
 
@@ -89,43 +123,74 @@ class InventraTest extends TestCase
             'disposal_reason' => 'Uji penghapusan aset',
         ]);
 
-        $this->actingAs($admin)
+        $this->actingAs($sarpras)
             ->post("/aset/{$asset->id}/restore")
             ->assertRedirect();
 
         $this->assertDatabaseHas('assets', ['id' => $asset->id, 'status' => 'tersedia']);
     }
 
-    public function test_guru_booking_request_can_be_approved_by_admin(): void
+    public function test_guru_booking_request_approval_is_split_by_room_type(): void
     {
         $guru = User::where('email', 'guru@inventra.sch.id')->firstOrFail();
-        $admin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
-        $room = Room::firstOrFail();
+        $superAdmin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+        $sarpras = User::where('email', 'sarpras@inventra.sch.id')->firstOrFail();
+
+        $classRoom = Room::where('type', 'kelas')->firstOrFail();
+        $nonClassRoom = Room::where('type', '!=', 'kelas')->firstOrFail();
         $date = now()->addDays(20)->toDateString();
 
         $this->actingAs($guru)->post('/pemesanan', [
-            'room_id' => $room->id,
-            'title' => 'Rapat Uji Fitur',
-            'purpose' => 'Menguji alur pemesanan ruangan',
+            'room_id' => $classRoom->id,
+            'title' => 'Rapat Kelas Uji Fitur',
+            'purpose' => 'Menguji alur pemesanan kelas',
             'date' => $date,
             'start_time' => '09:00',
             'end_time' => '10:00',
         ])->assertRedirect();
 
-        $booking = RoomBooking::where('title', 'Rapat Uji Fitur')->firstOrFail();
-        $this->assertSame('menunggu', $booking->status);
+        $classBooking = RoomBooking::where('title', 'Rapat Kelas Uji Fitur')->firstOrFail();
+        $this->assertSame('menunggu', $classBooking->status);
 
-        $this->actingAs($admin)
-            ->put("/pemesanan/{$booking->id}/status", ['status' => 'disetujui'])
+        // Admin Sarpras tidak boleh menyetujui pemesanan kelas
+        $this->actingAs($sarpras)
+            ->put("/pemesanan/{$classBooking->id}/status", ['status' => 'disetujui'])
+            ->assertForbidden();
+
+        // Super Admin menyetujui pemesanan kelas
+        $this->actingAs($superAdmin)
+            ->put("/pemesanan/{$classBooking->id}/status", ['status' => 'disetujui'])
             ->assertRedirect();
+        $this->assertSame('disetujui', $classBooking->fresh()->status);
 
-        $this->assertSame('disetujui', $booking->fresh()->status);
+        // Pemesanan non-kelas
+        $this->actingAs($guru)->post('/pemesanan', [
+            'room_id' => $nonClassRoom->id,
+            'title' => 'Rapat Aula Uji Fitur',
+            'purpose' => 'Menguji alur pemesanan ruangan non-kelas',
+            'date' => $date,
+            'start_time' => '11:00',
+            'end_time' => '12:00',
+        ])->assertRedirect();
+
+        $facilityBooking = RoomBooking::where('title', 'Rapat Aula Uji Fitur')->firstOrFail();
+
+        // Super Admin tidak boleh menyetujui pemesanan non-kelas
+        $this->actingAs($superAdmin)
+            ->put("/pemesanan/{$facilityBooking->id}/status", ['status' => 'disetujui'])
+            ->assertForbidden();
+
+        // Admin Sarpras menyetujui pemesanan non-kelas
+        $this->actingAs($sarpras)
+            ->put("/pemesanan/{$facilityBooking->id}/status", ['status' => 'disetujui'])
+            ->assertRedirect();
+        $this->assertSame('disetujui', $facilityBooking->fresh()->status);
     }
 
     public function test_bulk_asset_loan_updates_and_restores_stock(): void
     {
         $guru = User::where('email', 'guru@inventra.sch.id')->firstOrFail();
-        $admin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+        $sarpras = User::where('email', 'sarpras@inventra.sch.id')->firstOrFail();
 
         $asset = Asset::query()
             ->whereHas('category', fn ($query) => $query->where('tracking_type', 'bulk'))
@@ -145,14 +210,14 @@ class InventraTest extends TestCase
         $loan = Loan::where('purpose', 'Uji peminjaman fitur')->firstOrFail();
         $this->assertSame('menunggu', $loan->status);
 
-        $this->actingAs($admin)
+        $this->actingAs($sarpras)
             ->post("/peminjaman/{$loan->id}/approve")
             ->assertRedirect();
 
         $this->assertSame('dipinjam', $loan->fresh()->status);
         $this->assertSame($before - 2, $stock->fresh()->qty_available);
 
-        $this->actingAs($admin)
+        $this->actingAs($sarpras)
             ->post("/peminjaman/{$loan->id}/return")
             ->assertRedirect();
 
@@ -163,7 +228,7 @@ class InventraTest extends TestCase
     public function test_individual_asset_cannot_be_loaned_twice(): void
     {
         $guru = User::where('email', 'guru@inventra.sch.id')->firstOrFail();
-        $admin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+        $sarpras = User::where('email', 'sarpras@inventra.sch.id')->firstOrFail();
 
         $asset = Asset::query()
             ->whereHas('category', fn ($query) => $query->where('tracking_type', 'individual'))
@@ -191,42 +256,78 @@ class InventraTest extends TestCase
             ->post('/peminjaman', [...$payload, 'quantity' => 2, 'purpose' => 'Uji jumlah individual'])
             ->assertSessionHasErrors('quantity');
 
-        $this->actingAs($admin)
+        $this->actingAs($sarpras)
             ->post("/peminjaman/{$loan->id}/approve")
             ->assertRedirect();
 
         $this->assertSame('dipinjam', $loan->fresh()->status);
     }
 
-    public function test_facility_loan_can_be_requested_and_approved(): void
+    public function test_facility_loan_approval_is_split_between_super_admin_and_sarpras(): void
     {
         $guru = User::where('email', 'guru@inventra.sch.id')->firstOrFail();
-        $admin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
-        $room = Room::where('type', 'kelas')->firstOrFail();
+        $superAdmin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+        $sarpras = User::where('email', 'sarpras@inventra.sch.id')->firstOrFail();
+        $classRoom = Room::where('type', 'kelas')->firstOrFail();
+        $specialRoom = Room::where('type', '!=', 'kelas')->firstOrFail();
 
+        // 1. Peminjaman Kelas -> wajib oleh Super Admin
         $this->actingAs($guru)->post('/peminjaman', [
-            'facility_id' => "room_{$room->id}",
+            'facility_id' => "room_{$classRoom->id}",
             'purpose' => 'Uji peminjaman ruang kelas',
             'start_date' => now()->addDays(5)->toDateString(),
             'due_date' => now()->addDays(7)->toDateString(),
         ])->assertRedirect();
 
-        $loan = Loan::where('purpose', 'Uji peminjaman ruang kelas')->firstOrFail();
-        $this->assertSame('menunggu', $loan->status);
-        $this->assertSame($room->id, $loan->room_id);
-        $this->assertSame('kelas', $loan->borrowable_type);
+        $classLoan = Loan::where('purpose', 'Uji peminjaman ruang kelas')->firstOrFail();
+        $this->assertSame('menunggu', $classLoan->status);
+        $this->assertSame('kelas', $classLoan->borrowable_type);
 
-        $this->actingAs($admin)
-            ->post("/peminjaman/{$loan->id}/approve")
-            ->assertRedirect();
+        // Admin Sarpras ditolak saat mencoba approve kelas
+        $this->actingAs($sarpras)->post("/peminjaman/{$classLoan->id}/approve")->assertForbidden();
 
-        $this->assertSame('dipinjam', $loan->fresh()->status);
+        $this->actingAs($superAdmin)->post("/peminjaman/{$classLoan->id}/approve")->assertRedirect();
+        $this->assertSame('dipinjam', $classLoan->fresh()->status);
 
-        $this->actingAs($admin)
-            ->post("/peminjaman/{$loan->id}/return")
-            ->assertRedirect();
+        $this->actingAs($superAdmin)->post("/peminjaman/{$classLoan->id}/return")->assertRedirect();
+        $this->assertSame('dikembalikan', $classLoan->fresh()->status);
 
-        $this->assertSame('dikembalikan', $loan->fresh()->status);
+        // 2. Peminjaman Ruangan Non-Kelas -> wajib oleh Admin Sarpras
+        $this->actingAs($guru)->post('/peminjaman', [
+            'facility_id' => "room_{$specialRoom->id}",
+            'purpose' => 'Uji peminjaman ruangan lab/aula',
+            'start_date' => now()->addDays(10)->toDateString(),
+            'due_date' => now()->addDays(11)->toDateString(),
+        ])->assertRedirect();
+
+        $roomLoan = Loan::where('purpose', 'Uji peminjaman ruangan lab/aula')->firstOrFail();
+        $this->assertSame('ruangan', $roomLoan->borrowable_type);
+
+        // Super Admin ditolak saat mencoba approve ruangan/gedung
+        $this->actingAs($superAdmin)->post("/peminjaman/{$roomLoan->id}/approve")->assertForbidden();
+
+        $this->actingAs($sarpras)->post("/peminjaman/{$roomLoan->id}/approve")->assertRedirect();
+        $this->assertSame('dipinjam', $roomLoan->fresh()->status);
+    }
+
+    public function test_only_technician_can_handle_damage_tickets(): void
+    {
+        $superAdmin = User::where('role', 'super_admin')->firstOrFail();
+        $sarpras = User::where('role', 'admin_sarpras')->firstOrFail();
+        $teknisi = User::where('role', 'teknisi')->firstOrFail();
+        $ticket = DamageTicket::firstOrFail();
+
+        $updatePayload = [
+            'status' => 'dalam_perbaikan',
+            'technician_id' => $teknisi->id,
+            'repair_notes' => 'Sedang dicek teknisi',
+        ];
+
+        $this->actingAs($superAdmin)->put("/tiket/{$ticket->id}", $updatePayload)->assertForbidden();
+        $this->actingAs($sarpras)->put("/tiket/{$ticket->id}", $updatePayload)->assertForbidden();
+
+        $this->actingAs($teknisi)->put("/tiket/{$ticket->id}", $updatePayload)->assertRedirect();
+        $this->assertSame('dalam_perbaikan', $ticket->fresh()->status);
     }
 
     public function test_audit_log_records_actions_with_labels(): void

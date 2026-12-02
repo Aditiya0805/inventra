@@ -28,7 +28,7 @@ const todayIso = () => {
 
 export default function MutationsIndex({ mutations, filters, assets, rooms, stats }) {
     const { auth } = usePage().props;
-    const isAdmin = auth?.user?.is_admin;
+    const isAdmin = Boolean(auth?.user?.can?.manage_mutations);
     const [open, setOpen] = useState(false);
 
     const form = useForm({

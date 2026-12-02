@@ -29,8 +29,10 @@ class SettingController extends Controller
             'school_email' => 'info@mambalam.sch.id',
         ];
 
+        $defaultTab = $request->user()?->isSarpras() ? 'gedung' : 'sekolah';
+
         return Inertia::render('Settings/Index', [
-            'tab' => $request->string('tab', 'sekolah')->toString(),
+            'tab' => $request->string('tab', $defaultTab)->toString(),
             'settings' => array_merge($defaults, Setting::allSettings()),
             'users' => User::orderBy('name')->get(['id', 'name', 'email', 'role', 'phone', 'job_title', 'is_active', 'last_login_at']),
             'buildings' => Building::withCount('rooms')->orderBy('name')->get(),

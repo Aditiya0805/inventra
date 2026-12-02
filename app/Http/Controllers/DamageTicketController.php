@@ -151,6 +151,8 @@ class DamageTicketController extends Controller
 
     public function update(Request $request, DamageTicket $ticket): RedirectResponse
     {
+        abort_unless($request->user()?->canHandleTickets(), 403, 'Hanya Teknisi yang dapat memperbarui status tiket kerusakan.');
+
         $data = $request->validate([
             'status' => ['required', Rule::in(array_keys(DamageTicket::STATUSES))],
             'technician_id' => ['nullable', 'exists:users,id'],
@@ -195,8 +197,10 @@ class DamageTicketController extends Controller
         return back()->with('success', 'Tiket kerusakan berhasil diperbarui.');
     }
 
-    public function destroy(DamageTicket $ticket): RedirectResponse
+    public function destroy(Request $request, DamageTicket $ticket): RedirectResponse
     {
+        abort_unless($request->user()?->canHandleTickets(), 403, 'Hanya Teknisi yang dapat menghapus tiket kerusakan.');
+
         $code = $ticket->code;
         $ticket->delete();
         AuditLogger::log('deleted', 'tiket_kerusakan', $ticket->id, "Menghapus tiket {$code}");

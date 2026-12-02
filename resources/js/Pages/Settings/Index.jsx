@@ -69,8 +69,11 @@ const EMPTY_CATEGORY = {
 
 export default function SettingsIndex({ tab, settings, users, buildings, categories, roles, groups, trackingTypes, stats }) {
     const { auth } = usePage().props;
-    const isSuperAdmin = auth?.user?.is_super_admin;
-    const [activeTab, setActiveTab] = useState(tab || 'sekolah');
+    const can = auth?.user?.can ?? {};
+    const isSuperAdmin = Boolean(can.manage_users);
+    const canManageSchool = Boolean(can.manage_school_settings);
+    const canManageMaster = Boolean(can.manage_master_data);
+    const [activeTab, setActiveTab] = useState(tab || (canManageMaster ? 'gedung' : 'sekolah'));
     const [confirm, setConfirm] = useState(null);
 
     const profileForm = useForm({
@@ -243,8 +246,13 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                 <div className="mt-4 grid gap-5 xl:grid-cols-3">
                     <Card className="xl:col-span-2">
                         <CardHeader title="Profil sekolah" description="Informasi ini tampil pada kop laporan dan sidebar" icon={School} />
+                        {!canManageSchool && (
+                            <p className="border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-[10px] text-slate-500">
+                                Mode lihat saja: Hanya Super Admin yang dapat mengubah profil sekolah.
+                            </p>
+                        )}
                         <form onSubmit={saveProfile} className="space-y-3 p-5">
-                            <div className="grid gap-3 sm:grid-cols-2">
+                            <fieldset disabled={!canManageSchool} className="grid gap-3 sm:grid-cols-2 disabled:opacity-75">
                                 <Input
                                     label="Nama sekolah"
                                     required
@@ -296,12 +304,14 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                                     error={profileForm.errors.school_email}
                                     wrapperClass="sm:col-span-2"
                                 />
-                            </div>
-                            <div className="flex justify-end pt-1">
-                                <Button type="submit" size="sm" loading={profileForm.processing}>
-                                    <Save className="size-3.5" /> Simpan profil
-                                </Button>
-                            </div>
+                            </fieldset>
+                            {canManageSchool && (
+                                <div className="flex justify-end pt-1">
+                                    <Button type="submit" size="sm" loading={profileForm.processing}>
+                                        <Save className="size-3.5" /> Simpan profil
+                                    </Button>
+                                </div>
+                            )}
                         </form>
                     </Card>
 
@@ -340,46 +350,55 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                 <div className="mt-4 grid gap-5 xl:grid-cols-3">
                     <Card className="xl:col-span-2">
                         <CardHeader title="Ambang peringatan & notifikasi" description="Atur kapan sistem mengingatkan pengelola" icon={BellRing} />
+                        {!canManageSchool && (
+                            <p className="border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-[10px] text-slate-500">
+                                Mode lihat saja: Hanya Super Admin yang dapat mengubah pengaturan peringatan.
+                            </p>
+                        )}
                         <form onSubmit={saveAlerts} className="space-y-4 p-5">
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                <Input
-                                    label="Ambang stok menipis"
-                                    type="number"
-                                    min="1"
-                                    max="100"
-                                    required
-                                    value={alertForm.data.alert_threshold}
-                                    onChange={(event) => alertForm.setData('alert_threshold', event.target.value)}
-                                    error={alertForm.errors.alert_threshold}
-                                    hint="Persentase atau jumlah minimum sebelum peringatan muncul."
-                                />
-                                <Input
-                                    label="Pengingat sebelum jatuh tempo"
-                                    type="number"
-                                    min="0"
-                                    max="30"
-                                    required
-                                    value={alertForm.data.loan_reminder_days}
-                                    onChange={(event) => alertForm.setData('loan_reminder_days', event.target.value)}
-                                    error={alertForm.errors.loan_reminder_days}
-                                    hint="Jumlah hari sebelum peminjaman berakhir."
-                                />
-                            </div>
+                            <fieldset disabled={!canManageSchool} className="space-y-4 disabled:opacity-75">
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <Input
+                                        label="Ambang stok menipis"
+                                        type="number"
+                                        min="1"
+                                        max="100"
+                                        required
+                                        value={alertForm.data.alert_threshold}
+                                        onChange={(event) => alertForm.setData('alert_threshold', event.target.value)}
+                                        error={alertForm.errors.alert_threshold}
+                                        hint="Persentase atau jumlah minimum sebelum peringatan muncul."
+                                    />
+                                    <Input
+                                        label="Pengingat sebelum jatuh tempo"
+                                        type="number"
+                                        min="0"
+                                        max="30"
+                                        required
+                                        value={alertForm.data.loan_reminder_days}
+                                        onChange={(event) => alertForm.setData('loan_reminder_days', event.target.value)}
+                                        error={alertForm.errors.loan_reminder_days}
+                                        hint="Jumlah hari sebelum peminjaman berakhir."
+                                    />
+                                </div>
 
-                            <div className="rounded-xl border border-slate-200 px-4 py-3">
-                                <Toggle
-                                    checked={Boolean(Number(alertForm.data.email_notifications))}
-                                    onChange={(value) => alertForm.setData('email_notifications', value ? 1 : 0)}
-                                    label="Notifikasi email"
-                                    description="Kirim ringkasan peringatan penting ke email pengelola sarana prasarana."
-                                />
-                            </div>
+                                <div className="rounded-xl border border-slate-200 px-4 py-3">
+                                    <Toggle
+                                        checked={Boolean(Number(alertForm.data.email_notifications))}
+                                        onChange={(value) => canManageSchool && alertForm.setData('email_notifications', value ? 1 : 0)}
+                                        label="Notifikasi email"
+                                        description="Kirim ringkasan peringatan penting ke email pengelola sarana prasarana."
+                                    />
+                                </div>
+                            </fieldset>
 
-                            <div className="flex justify-end">
-                                <Button type="submit" size="sm" loading={alertForm.processing}>
-                                    <Save className="size-3.5" /> Simpan pengaturan
-                                </Button>
-                            </div>
+                            {canManageSchool && (
+                                <div className="flex justify-end">
+                                    <Button type="submit" size="sm" loading={alertForm.processing}>
+                                        <Save className="size-3.5" /> Simpan pengaturan
+                                    </Button>
+                                </div>
+                            )}
                         </form>
                     </Card>
 
@@ -510,8 +529,13 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                         title="Data gedung"
                         description={`${buildings.length} gedung terdaftar`}
                         icon={Building2}
-                        action={<Button size="sm" onClick={() => openBuilding()}><Plus className="size-3.5" /> Tambah Gedung</Button>}
+                        action={canManageMaster && <Button size="sm" onClick={() => openBuilding()}><Plus className="size-3.5" /> Tambah Gedung</Button>}
                     />
+                    {!canManageMaster && (
+                        <p className="border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-[10px] text-slate-500">
+                            Mode lihat saja: Hanya Admin Sarpras yang dapat menambah, mengubah, atau menghapus data gedung.
+                        </p>
+                    )}
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[760px] text-left text-xs">
                             <thead className="border-b border-slate-100 bg-slate-50 text-[10px] tracking-wide text-slate-500 uppercase">
@@ -520,7 +544,7 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                                     <th className="px-3 py-3 text-center font-semibold">Lantai</th>
                                     <th className="px-3 py-3 text-center font-semibold">Ruangan</th>
                                     <th className="px-3 py-3 font-semibold">Catatan</th>
-                                    <th className="px-5 py-3 text-right font-semibold">Aksi</th>
+                                    {canManageMaster && <th className="px-5 py-3 text-right font-semibold">Aksi</th>}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-50">
@@ -539,25 +563,27 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                                         <td className="max-w-56 px-3 py-3">
                                             <p className="truncate text-[11px] text-slate-500">{building.notes || '—'}</p>
                                         </td>
-                                        <td className="px-5 py-3">
-                                            <div className="flex items-center justify-end gap-0.5">
-                                                <button type="button" onClick={() => openBuilding(building)} className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700" title="Ubah gedung">
-                                                    <Pencil className="size-3.5" />
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => askDelete({
-                                                        title: 'Hapus gedung?',
-                                                        description: `${building.name} akan dihapus. Gedung yang masih memiliki ruangan tidak dapat dihapus.`,
-                                                        url: `/pengaturan/gedung/${building.id}`,
-                                                    })}
-                                                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                                    title="Hapus gedung"
-                                                >
-                                                    <Trash2 className="size-3.5" />
-                                                </button>
-                                            </div>
-                                        </td>
+                                        {canManageMaster && (
+                                            <td className="px-5 py-3">
+                                                <div className="flex items-center justify-end gap-0.5">
+                                                    <button type="button" onClick={() => openBuilding(building)} className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700" title="Ubah gedung">
+                                                        <Pencil className="size-3.5" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => askDelete({
+                                                            title: 'Hapus gedung?',
+                                                            description: `${building.name} akan dihapus. Gedung yang masih memiliki ruangan tidak dapat dihapus.`,
+                                                            url: `/pengaturan/gedung/${building.id}`,
+                                                        })}
+                                                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                                        title="Hapus gedung"
+                                                    >
+                                                        <Trash2 className="size-3.5" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        )}
                                     </tr>
                                 ))}
                             </tbody>
@@ -572,8 +598,13 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                         title="Kategori aset"
                         description={`${categories.length} kategori terdaftar`}
                         icon={Tags}
-                        action={<Button size="sm" onClick={() => openCategory()}><Plus className="size-3.5" /> Tambah Kategori</Button>}
+                        action={canManageMaster && <Button size="sm" onClick={() => openCategory()}><Plus className="size-3.5" /> Tambah Kategori</Button>}
                     />
+                    {!canManageMaster && (
+                        <p className="border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-[10px] text-slate-500">
+                            Mode lihat saja: Hanya Admin Sarpras yang dapat menambah, mengubah, atau menghapus kategori aset.
+                        </p>
+                    )}
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[820px] text-left text-xs">
                             <thead className="border-b border-slate-100 bg-slate-50 text-[10px] tracking-wide text-slate-500 uppercase">
@@ -583,7 +614,7 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                                     <th className="px-3 py-3 font-semibold">Pencatatan</th>
                                     <th className="px-3 py-3 text-center font-semibold">Stok minimum</th>
                                     <th className="px-3 py-3 text-center font-semibold">Aset</th>
-                                    <th className="px-5 py-3 text-right font-semibold">Aksi</th>
+                                    {canManageMaster && <th className="px-5 py-3 text-right font-semibold">Aksi</th>}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-50">
@@ -601,25 +632,27 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                                         </td>
                                         <td className="tabular px-3 py-3 text-center text-slate-600">{formatNumber(category.min_stock)}</td>
                                         <td className="tabular px-3 py-3 text-center font-semibold text-slate-700">{formatNumber(category.assets_count)}</td>
-                                        <td className="px-5 py-3">
-                                            <div className="flex items-center justify-end gap-0.5">
-                                                <button type="button" onClick={() => openCategory(category)} className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700" title="Ubah kategori">
-                                                    <Pencil className="size-3.5" />
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => askDelete({
-                                                        title: 'Hapus kategori?',
-                                                        description: `${category.name} akan dihapus. Kategori yang masih digunakan aset tidak dapat dihapus.`,
-                                                        url: `/pengaturan/kategori/${category.id}`,
-                                                    })}
-                                                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                                    title="Hapus kategori"
-                                                >
-                                                    <Trash2 className="size-3.5" />
-                                                </button>
-                                            </div>
-                                        </td>
+                                        {canManageMaster && (
+                                            <td className="px-5 py-3">
+                                                <div className="flex items-center justify-end gap-0.5">
+                                                    <button type="button" onClick={() => openCategory(category)} className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700" title="Ubah kategori">
+                                                        <Pencil className="size-3.5" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => askDelete({
+                                                            title: 'Hapus kategori?',
+                                                            description: `${category.name} akan dihapus. Kategori yang masih digunakan aset tidak dapat dihapus.`,
+                                                            url: `/pengaturan/kategori/${category.id}`,
+                                                        })}
+                                                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                                        title="Hapus kategori"
+                                                    >
+                                                        <Trash2 className="size-3.5" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        )}
                                     </tr>
                                 ))}
                             </tbody>
@@ -682,8 +715,8 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                         />
                     </div>
                     <div className="rounded-lg bg-slate-50 px-3 py-2 text-[10px] text-slate-500">
-                        <span className="font-semibold text-slate-700">Hak akses peran: </span>
-                        Super Admin (semua fitur), Admin Sarpras (aset, ruangan, laporan, pengaturan), Guru/Staf (pemesanan, peminjaman, laporan kerusakan), Teknisi (tiket & peminjaman), Viewer (hanya melihat).
+                        <span className="font-semibold text-slate-700">Pembagian tugas peran: </span>
+                        Super Admin (persetujuan peminjaman/pemesanan kelas, laporan, log aktivitas, kelola pengguna &amp; profil sekolah), Admin Sarpras (kelola data aset, mutasi, ruangan, gedung, kategori, persetujuan peminjaman ruangan &amp; gedung), Teknisi (khusus tiket kerusakan &amp; pembaruan perbaikan aset), Guru/Staf (pengajuan pemesanan, peminjaman, lapor kerusakan), Viewer (pemantauan &amp; laporan).
                     </div>
                 </form>
             </Modal>

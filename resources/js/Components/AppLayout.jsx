@@ -28,29 +28,29 @@ const NAV = [
         group: 'Utama',
         items: [
             { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-            { label: 'Ruangan', href: '/ruangan', icon: DoorOpen },
-            { label: 'Pemesanan Ruangan', href: '/pemesanan', icon: CalendarDays },
+            { label: 'Ruangan', href: '/ruangan', icon: DoorOpen, roles: ['admin_sarpras', 'teknisi', 'guru', 'viewer'] },
+            { label: 'Pemesanan Ruangan', href: '/pemesanan', icon: CalendarDays, roles: ['super_admin', 'admin_sarpras', 'guru'] },
         ],
     },
     {
         group: 'Inventaris',
         items: [
-            { label: 'Data Aset', href: '/aset', icon: Boxes },
-            { label: 'Mutasi Aset', href: '/mutasi', icon: ArrowLeftRight },
+            { label: 'Data Aset', href: '/aset', icon: Boxes, roles: ['admin_sarpras', 'teknisi', 'guru', 'viewer'] },
+            { label: 'Mutasi Aset', href: '/mutasi', icon: ArrowLeftRight, roles: ['admin_sarpras'] },
         ],
     },
     {
         group: 'Operasional',
         items: [
-            { label: 'Peminjaman', href: '/peminjaman', icon: PackageCheck },
-            { label: 'Tiket Kerusakan', href: '/tiket', icon: Wrench },
+            { label: 'Peminjaman', href: '/peminjaman', icon: PackageCheck, roles: ['super_admin', 'admin_sarpras', 'guru'] },
+            { label: 'Tiket Kerusakan', href: '/tiket', icon: Wrench, roles: ['teknisi', 'guru'] },
         ],
     },
     {
         group: 'Insight',
         items: [
-            { label: 'Laporan', href: '/laporan', icon: BarChart3, roles: ['super_admin', 'admin_sarpras', 'viewer'] },
-            { label: 'Log Aktivitas', href: '/log-aktivitas', icon: ScrollText, roles: ['super_admin', 'admin_sarpras'] },
+            { label: 'Laporan', href: '/laporan', icon: BarChart3, roles: ['super_admin', 'viewer'] },
+            { label: 'Log Aktivitas', href: '/log-aktivitas', icon: ScrollText, roles: ['super_admin'] },
         ],
     },
 ];
@@ -195,6 +195,16 @@ export default function AppLayout({ title, subtitle, children, actions }) {
                 </div>
 
                 <div className="shrink-0 border-t border-white/5 p-3">
+                    {user?.role_summary && (
+                        <div className="mb-2.5 rounded-xl border border-brand-400/15 bg-brand-500/10 px-3 py-2.5">
+                            <p className="text-[9px] font-bold tracking-[0.12em] text-brand-300 uppercase">
+                                Tugas {user?.role_label}
+                            </p>
+                            <p className="mt-1 text-[10px] leading-relaxed text-brand-100/75">
+                                {user.role_summary}
+                            </p>
+                        </div>
+                    )}
                     <div className="rounded-xl bg-white/5 p-3">
                         <div className="flex items-center gap-2">
                             <span className="grid size-7 place-items-center rounded-lg bg-brand-500/20 text-brand-200">

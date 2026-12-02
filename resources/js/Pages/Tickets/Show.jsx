@@ -26,8 +26,7 @@ import { formatCurrency, formatDateTime, formatDate } from '../../lib/utils';
 export default function TicketShow({ ticket, technicians, statuses, urgencies, timeline }) {
     const { auth } = usePage().props;
     const user = auth?.user;
-    const isAdmin = user?.is_admin;
-    const canUpdate = ['super_admin', 'admin_sarpras', 'teknisi'].includes(user?.role);
+    const canUpdate = Boolean(user?.can?.handle_tickets);
     const [confirmDelete, setConfirmDelete] = useState(false);
 
     const form = useForm({
@@ -76,7 +75,7 @@ export default function TicketShow({ ticket, technicians, statuses, urgencies, t
                 }
                 description={`${ticket.code} · Dilaporkan ${formatDateTime(ticket.created_at)} oleh ${ticket.reporter?.name ?? '—'}`}
                 actions={
-                    isAdmin && (
+                    canUpdate && (
                         <button type="button" onClick={() => setConfirmDelete(true)} className={buttonClass('secondary', 'md', 'text-rose-600 hover:bg-rose-50')}>
                             <Trash2 className="size-4" /> Hapus Tiket
                         </button>
@@ -253,7 +252,7 @@ export default function TicketShow({ ticket, technicians, statuses, urgencies, t
                         <Card className="p-5">
                             <p className="flex items-start gap-2 text-[11px] text-slate-500">
                                 <ImageIcon className="mt-0.5 size-4 shrink-0 text-slate-400" />
-                                Anda dapat memantau perkembangan tiket ini. Perubahan status dilakukan oleh admin sarana prasarana atau teknisi.
+                                Anda dapat memantau perkembangan tiket ini. Verifikasi, penugasan, dan pembaruan status perbaikan hanya dilakukan oleh Teknisi.
                             </p>
                         </Card>
                     )}

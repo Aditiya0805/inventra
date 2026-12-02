@@ -65,6 +65,11 @@ class User extends Authenticatable
         return $this->role === 'super_admin';
     }
 
+    public function isSarpras(): bool
+    {
+        return $this->role === 'admin_sarpras';
+    }
+
     public function isAdmin(): bool
     {
         return in_array($this->role, ['super_admin', 'admin_sarpras'], true);
@@ -75,9 +80,89 @@ class User extends Authenticatable
         return $this->role === 'teknisi';
     }
 
+    public function isGuru(): bool
+    {
+        return $this->role === 'guru';
+    }
+
     public function isViewer(): bool
     {
         return $this->role === 'viewer';
+    }
+
+    public function canManageAssets(): bool
+    {
+        return $this->isSarpras();
+    }
+
+    public function canUpdateAssetCondition(): bool
+    {
+        return in_array($this->role, ['admin_sarpras', 'teknisi'], true);
+    }
+
+    public function canManageMutations(): bool
+    {
+        return $this->isSarpras();
+    }
+
+    public function canManageRooms(): bool
+    {
+        return $this->isSarpras();
+    }
+
+    public function canManageMasterData(): bool
+    {
+        return $this->isSarpras();
+    }
+
+    public function canManageSchoolSettings(): bool
+    {
+        return $this->isSuperAdmin();
+    }
+
+    public function canManageUsers(): bool
+    {
+        return $this->isSuperAdmin();
+    }
+
+    public function canApproveClassLoans(): bool
+    {
+        return $this->isSuperAdmin();
+    }
+
+    public function canApproveFacilityLoans(): bool
+    {
+        return $this->isSarpras();
+    }
+
+    public function canApproveLoanType(?string $type): bool
+    {
+        return $type === 'kelas' ? $this->canApproveClassLoans() : $this->canApproveFacilityLoans();
+    }
+
+    public function canHandleTickets(): bool
+    {
+        return $this->isTechnician();
+    }
+
+    public function canReportDamage(): bool
+    {
+        return in_array($this->role, ['super_admin', 'admin_sarpras', 'guru', 'teknisi'], true);
+    }
+
+    public function canRequestLoans(): bool
+    {
+        return in_array($this->role, ['super_admin', 'admin_sarpras', 'guru', 'teknisi'], true);
+    }
+
+    public function canViewReports(): bool
+    {
+        return in_array($this->role, ['super_admin', 'viewer'], true);
+    }
+
+    public function canViewAuditLogs(): bool
+    {
+        return $this->isSuperAdmin();
     }
 
     public function canManage(): bool
@@ -88,6 +173,38 @@ class User extends Authenticatable
     public function canOperate(): bool
     {
         return in_array($this->role, ['super_admin', 'admin_sarpras', 'teknisi'], true);
+    }
+
+    public function permissions(): array
+    {
+        return [
+            'manage_assets' => $this->canManageAssets(),
+            'update_asset_condition' => $this->canUpdateAssetCondition(),
+            'manage_mutations' => $this->canManageMutations(),
+            'manage_rooms' => $this->canManageRooms(),
+            'manage_master_data' => $this->canManageMasterData(),
+            'manage_school_settings' => $this->canManageSchoolSettings(),
+            'manage_users' => $this->canManageUsers(),
+            'approve_class_loans' => $this->canApproveClassLoans(),
+            'approve_facility_loans' => $this->canApproveFacilityLoans(),
+            'handle_tickets' => $this->canHandleTickets(),
+            'report_damage' => $this->canReportDamage(),
+            'request_loans' => $this->canRequestLoans(),
+            'view_reports' => $this->canViewReports(),
+            'view_audit_logs' => $this->canViewAuditLogs(),
+        ];
+    }
+
+    public function roleSummary(): string
+    {
+        return match ($this->role) {
+            'super_admin' => 'Persetujuan peminjaman kelas, monitoring laporan & log aktivitas, serta kelola pengguna.',
+            'admin_sarpras' => 'Pengelolaan data aset, mutasi, ruangan, gedung, dan persetujuan peminjaman ruangan/gedung.',
+            'teknisi' => 'Penanganan tiket kerusakan, perbaikan sarana prasarana, dan pembaruan kondisi fisik aset.',
+            'guru' => 'Pengajuan pemesanan ruangan, peminjaman fasilitas, dan pelaporan kerusakan.',
+            'viewer' => 'Pemantauan inventaris, kondisi ruangan, dan laporan pengawasan (baca-saja).',
+            default => '',
+        };
     }
 
     public function roleLabel(): string

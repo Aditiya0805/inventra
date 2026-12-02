@@ -19,9 +19,11 @@ class LoanController extends Controller
 {
     public function index(Request $request): Response
     {
+        $user = $request->user();
         $filters = [
             'q' => $request->string('q')->toString(),
             'status' => $request->string('status')->toString(),
+            'type' => $request->string('type')->toString(),
             'mine' => $request->boolean('mine'),
         ];
 
@@ -45,20 +47,30 @@ class LoanController extends Controller
                 ->orWhereHas('borrower', fn ($u) => $u->where('name', 'like', "%{$v}%"))))
             ->when($filters['status'] === 'terlambat', fn ($q) => $q->whereIn('status', ['disetujui', 'dipinjam'])->whereDate('due_date', '<', today()))
             ->when($filters['status'] && $filters['status'] !== 'terlambat', fn ($q, $v) => $q->where('status', $v))
-            ->when($filters['mine'], fn ($q) => $q->where('borrower_id', $request->user()->id))
+            ->when($filters['type'], fn ($q, $v) => $q->where('borrowable_type', $v))
+            ->when($filters['mine'], fn ($q) => $q->where('borrower_id', $user->id))
             ->latest()
             ->paginate(12)
             ->withQueryString()
-            ->through(fn (Loan $loan) => [
-                ...$loan->toArray(),
-                'status_label' => $loan->statusLabel(),
-                'is_overdue' => $loan->isOverdue(),
-                'facility_name' => $loan->facilityName(),
-                'facility_code' => $loan->facilityCode(),
-                'facility_type' => $loan->facilityType(),
-                'facility_type_label' => $loan->facilityTypeLabel(),
-                'facility_location' => $loan->facilityLocation(),
-            ]);
+            ->through(function (Loan $loan) use ($user) {
+                $facilityType = $loan->facilityType();
+                $canProcess = $user?->canApproveLoanType($facilityType) ?? false;
+
+                return [
+                    ...$loan->toArray(),
+                    'status_label' => $loan->statusLabel(),
+                    'is_overdue' => $loan->isOverdue(),
+                    'facility_name' => $loan->facilityName(),
+                    'facility_code' => $loan->facilityCode(),
+                    'facility_type' => $facilityType,
+                    'facility_type_label' => $loan->facilityTypeLabel(),
+                    'facility_location' => $loan->facilityLocation(),
+                    'can_approve' => $canProcess && $loan->status === 'menunggu',
+                    'can_return' => $canProcess && in_array($loan->status, ['disetujui', 'dipinjam'], true),
+                    'can_delete' => $canProcess && in_array($loan->status, ['menunggu', 'ditolak'], true),
+                    'required_approver_label' => $facilityType === 'kelas' ? 'Super Admin' : 'Admin Sarpras',
+                ];
+            });
 
         $classes = Room::with('building')
             ->where('type', 'kelas')
@@ -112,11 +124,14 @@ class LoanController extends Controller
             'users' => User::where('is_active', true)->orderBy('name')->get(['id', 'name', 'role']),
             'stats' => [
                 'pending' => Loan::where('status', 'menunggu')->count(),
+                'pending_class' => Loan::where('status', 'menunggu')->where('borrowable_type', 'kelas')->count(),
+                'pending_facility' => Loan::where('status', 'menunggu')->where('borrowable_type', '!=', 'kelas')->count(),
                 'active' => Loan::whereIn('status', ['disetujui', 'dipinjam'])->count(),
                 'overdue' => Loan::whereIn('status', ['disetujui', 'dipinjam'])->whereDate('due_date', '<', today())->count(),
                 'returned' => Loan::where('status', 'dikembalikan')->count(),
             ],
             'statuses' => Loan::STATUSES,
+            'borrowableTypes' => Loan::BORROWABLE_TYPES,
         ]);
     }
 
@@ -174,8 +189,9 @@ class LoanController extends Controller
             ]);
         }
 
-        $isAdmin = $request->user()->isAdmin();
-        $borrowerId = $isAdmin && ! empty($data['borrower_id']) ? (int) $data['borrower_id'] : $request->user()->id;
+        $user = $request->user();
+        $autoApprove = $user->canApproveLoanType($borrowableType);
+        $borrowerId = $user->isAdmin() && ! empty($data['borrower_id']) ? (int) $data['borrower_id'] : $user->id;
 
         $loan = Loan::create([
             'code' => Loan::generateCode(),
@@ -188,13 +204,13 @@ class LoanController extends Controller
             'purpose' => $data['purpose'],
             'start_date' => $data['start_date'],
             'due_date' => $data['due_date'],
-            'status' => $isAdmin ? 'dipinjam' : 'menunggu',
-            'approved_by' => $isAdmin ? $request->user()->id : null,
-            'approved_at' => $isAdmin ? now() : null,
+            'status' => $autoApprove ? 'dipinjam' : 'menunggu',
+            'approved_by' => $autoApprove ? $user->id : null,
+            'approved_at' => $autoApprove ? now() : null,
             'notes' => $data['notes'] ?? null,
         ]);
 
-        if ($isAdmin && $assetId) {
+        if ($autoApprove && $assetId) {
             $asset = Asset::with('stock')->find($assetId);
             if ($asset) {
                 $this->applyLoan($asset, $quantity);
@@ -203,29 +219,36 @@ class LoanController extends Controller
 
         AuditLogger::log('created', 'peminjaman', $loan->id, "Membuat peminjaman {$loan->code} untuk {$facilityName}");
 
-        if (! $isAdmin) {
+        if (! $autoApprove) {
+            $approvers = $borrowableType === 'kelas' ? Notifier::superAdmins() : Notifier::sarprasAdmins();
+            $approverLabel = $borrowableType === 'kelas' ? 'Super Admin' : 'Admin Sarpras';
+
             Notifier::send(
-                Notifier::admins(),
+                $approvers,
                 'Pengajuan peminjaman fasilitas baru',
-                "{$request->user()->name} mengajukan peminjaman {$facilityName} ({$loan->code}).",
+                "{$user->name} mengajukan peminjaman {$facilityName} ({$loan->code}).",
                 route('loans.index'),
                 'info',
             );
-        } else {
-            Notifier::send(
-                $loan->borrower,
-                'Peminjaman disetujui',
-                "Peminjaman {$facilityName} telah dicatat. Harap selesaikan pemakaian sebelum {$loan->due_date->format('d/m/Y')}.",
-                route('loans.index'),
-                'success'
-            );
+
+            return back()->with('success', "Pengajuan peminjaman menunggu persetujuan {$approverLabel}.");
         }
 
-        return back()->with('success', $isAdmin ? 'Peminjaman fasilitas berhasil dicatat.' : 'Pengajuan peminjaman menunggu persetujuan admin.');
+        Notifier::send(
+            $loan->borrower,
+            'Peminjaman disetujui',
+            "Peminjaman {$facilityName} telah dicatat. Harap selesaikan pemakaian sebelum {$loan->due_date->format('d/m/Y')}.",
+            route('loans.index'),
+            'success'
+        );
+
+        return back()->with('success', 'Peminjaman fasilitas berhasil dicatat.');
     }
 
     public function approve(Request $request, Loan $loan): RedirectResponse
     {
+        $this->authorizeLoanAction($request, $loan);
+
         if ($loan->status !== 'menunggu') {
             return back()->with('error', 'Peminjaman ini sudah diproses.');
         }
@@ -259,6 +282,8 @@ class LoanController extends Controller
 
     public function reject(Request $request, Loan $loan): RedirectResponse
     {
+        $this->authorizeLoanAction($request, $loan);
+
         if ($loan->status !== 'menunggu') {
             return back()->with('error', 'Peminjaman ini sudah diproses.');
         }
@@ -281,6 +306,8 @@ class LoanController extends Controller
 
     public function returnAsset(Request $request, Loan $loan): RedirectResponse
     {
+        $this->authorizeLoanAction($request, $loan);
+
         if (! in_array($loan->status, ['disetujui', 'dipinjam'], true)) {
             return back()->with('error', 'Peminjaman ini tidak dalam status aktif.');
         }
@@ -300,8 +327,10 @@ class LoanController extends Controller
         return back()->with('success', "Peminjaman {$facilityName} telah diselesaikan dan kembali tersedia.");
     }
 
-    public function destroy(Loan $loan): RedirectResponse
+    public function destroy(Request $request, Loan $loan): RedirectResponse
     {
+        $this->authorizeLoanAction($request, $loan);
+
         if (! in_array($loan->status, ['menunggu', 'ditolak'], true)) {
             return back()->with('error', 'Hanya pengajuan yang belum diproses dapat dihapus.');
         }
@@ -311,6 +340,20 @@ class LoanController extends Controller
         AuditLogger::log('deleted', 'peminjaman', $loan->id, "Menghapus pengajuan peminjaman {$code}");
 
         return back()->with('success', 'Pengajuan peminjaman dihapus.');
+    }
+
+    private function authorizeLoanAction(Request $request, Loan $loan): void
+    {
+        $type = $loan->facilityType();
+        if ($request->user()?->canApproveLoanType($type)) {
+            return;
+        }
+
+        $message = $type === 'kelas'
+            ? 'Hanya Super Admin yang berwenang memproses peminjaman ruang kelas.'
+            : 'Hanya Admin Sarpras yang berwenang memproses peminjaman ruangan dan gedung.';
+
+        abort(403, $message);
     }
 
     private function assertFacilityAvailable(string $type, int $id, string $startDate, string $dueDate, ?int $ignoreLoanId = null): void
