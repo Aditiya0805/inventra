@@ -452,4 +452,16 @@ class InventraTest extends TestCase
                 ->component('Dashboard')
                 ->has('resolvedMyReports'));
     }
+
+    public function test_authenticated_user_visiting_login_must_reselect_account(): void
+    {
+        $admin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+
+        $this->actingAs($admin)
+            ->get('/login')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Auth/Login'));
+
+        $this->assertGuest();
+    }
 }

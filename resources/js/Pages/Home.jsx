@@ -1,9 +1,8 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import {
     ArrowUp,
     Award,
     BookOpen,
-    Building2,
     Calendar,
     CheckCircle2,
     ChevronDown,
@@ -34,8 +33,6 @@ import { buttonClass } from '../Components/Button';
 import { formatNumber } from '../lib/utils';
 
 export default function Home({ school, buildings = [], stats = {} }) {
-    const { auth } = usePage().props;
-    const user = auth?.user;
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [activeBuildingTab, setActiveBuildingTab] = useState(buildings[0]?.code ?? 'A');
     const [showBackToTop, setShowBackToTop] = useState(false);
@@ -167,23 +164,13 @@ export default function Home({ school, buildings = [], stats = {} }) {
                                 <span>Scan QR Aset</span>
                             </Link>
 
-                            {user ? (
-                                <Link
-                                    href="/dashboard"
-                                    className="inline-flex items-center gap-1.5 rounded-full bg-brand-700 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-brand-900/20 transition-all duration-300 hover:bg-brand-800 hover:scale-105 active:scale-95"
-                                >
-                                    <Building2 className="size-3.5" />
-                                    <span>Dashboard ({user.name.split(' ')[0]})</span>
-                                </Link>
-                            ) : (
-                                <Link
-                                    href="/login"
-                                    className="inline-flex items-center gap-1.5 rounded-full bg-brand-700 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-brand-900/20 transition-all duration-300 hover:bg-brand-800 hover:scale-105 active:scale-95"
-                                >
-                                    <LogIn className="size-3.5" />
-                                    <span>Masuk Sistem</span>
-                                </Link>
-                            )}
+                            <Link
+                                href="/login"
+                                className="inline-flex items-center gap-1.5 rounded-full bg-brand-700 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-brand-900/20 transition-all duration-300 hover:bg-brand-800 hover:scale-105 active:scale-95"
+                            >
+                                <LogIn className="size-3.5" />
+                                <span>Masuk Sistem</span>
+                            </Link>
                         </div>
 
                         {/* Mobile Menu Button */}
@@ -251,21 +238,13 @@ export default function Home({ school, buildings = [], stats = {} }) {
                                 >
                                     <QrCode className="size-4 text-brand-600" /> Scan QR Aset
                                 </Link>
-                                {user ? (
-                                    <Link
-                                        href="/dashboard"
-                                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-700 py-2.5 text-xs font-semibold text-white shadow-xs active:scale-95 transition"
-                                    >
-                                        Dashboard ({user.name})
-                                    </Link>
-                                ) : (
-                                    <Link
-                                        href="/login"
-                                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-700 py-2.5 text-xs font-semibold text-white shadow-xs active:scale-95 transition"
-                                    >
-                                        <LogIn className="size-4" /> Masuk Sistem
-                                    </Link>
-                                )}
+                                <Link
+                                    href="/login"
+                                    onClick={() => setMobileMenuOpen(false)}
+                                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-700 py-2.5 text-xs font-semibold text-white shadow-xs active:scale-95 transition"
+                                >
+                                    <LogIn className="size-4" /> Masuk Sistem
+                                </Link>
                             </div>
                         </div>
                     )}
