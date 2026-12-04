@@ -2,12 +2,15 @@ import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowRight,
+    Bot,
     CheckCircle2,
     Clock,
     ImagePlus,
+    Loader2,
     Plus,
     RotateCcw,
     Search,
+    Sparkles,
     UserCheck,
     Wrench,
     X,
@@ -21,12 +24,13 @@ import EmptyState from '../../Components/EmptyState';
 import { Input, Select, Textarea } from '../../Components/Form';
 import Modal from '../../Components/Modal';
 import PageHeader from '../../Components/PageHeader';
-import { cn, compressImage, formatCurrency, formatDate, formatNumber, timeAgo } from '../../lib/utils';
+import { cn, compressImage, formatCurrency, formatDate, formatNumber, postCsrfJson, timeAgo } from '../../lib/utils';
 
 const URGENCY_ACCENT = {
     rendah: 'border-l-slate-300',
     sedang: 'border-l-amber-400',
     tinggi: 'border-l-rose-500',
+    kritis: 'border-l-rose-700 bg-rose-50/30',
 };
 
 export default function TicketsIndex({
@@ -35,6 +39,8 @@ export default function TicketsIndex({
     counts,
     myResolvedTickets = [],
     myResolvedCount = 0,
+    aiMetrics = {},
+    aiConfigured = false,
     statuses,
     urgencies,
     assets,
@@ -49,6 +55,9 @@ export default function TicketsIndex({
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
     const [open, setOpen] = useState(params.get('create') === '1');
     const [photoPreview, setPhotoPreview] = useState(null);
+    const [analyzingAi, setAnalyzingAi] = useState(false);
+    const [aiError, setAiError] = useState('');
+    const [aiMeta, setAiMeta] = useState(null);
 
     const form = useForm({
         asset_id: '',
@@ -57,25 +66,80 @@ export default function TicketsIndex({
         description: '',
         urgency: 'sedang',
         photo: null,
+        ai_suggested_title: '',
+        ai_detected_object: '',
+        ai_urgency_level: '',
+        ai_initial_action: '',
     });
+
+    const analyzePhotoWithAi = async (file) => {
+        if (!file) return;
+        setAnalyzingAi(true);
+        setAiError('');
+
+        try {
+            const payload = new FormData();
+            payload.append('photo', file);
+
+            const result = await postCsrfJson('/tiket/analyze-photo', payload);
+            setAiMeta(result);
+
+            const suggestedDescription = [
+                result.nama_objek ? `Objek terdeteksi AI: ${result.nama_objek}.` : '',
+                result.rekomendasi_tindakan ? `Rekomendasi awal: ${result.rekomendasi_tindakan}` : '',
+            ]
+                .filter(Boolean)
+                .join('\n');
+
+            form.setData((prev) => ({
+                ...prev,
+                asset_id: !prev.asset_id && result.suggested_asset_id ? String(result.suggested_asset_id) : prev.asset_id,
+                title: result.judul_laporan || prev.title,
+                urgency: result.tingkat_urgensi || prev.urgency,
+                description:
+                    !prev.description || prev.description.startsWith('Objek terdeteksi AI:')
+                        ? suggestedDescription || prev.description
+                        : prev.description,
+                ai_suggested_title: result.judul_laporan ?? '',
+                ai_detected_object: result.nama_objek ?? '',
+                ai_urgency_level: result.tingkat_urgensi ?? '',
+                ai_initial_action: result.rekomendasi_tindakan ?? '',
+            }));
+        } catch (error) {
+            setAiError(error.message || 'Gagal menganalisis foto dengan Gemini AI. Anda tetap dapat mengisi form secara manual.');
+        } finally {
+            setAnalyzingAi(false);
+        }
+    };
 
     const handlePhotoChange = async (event) => {
         const file = event.target.files?.[0];
         if (!file) return;
 
+        let preparedFile = file;
         try {
-            const compressed = await compressImage(file);
-            form.setData('photo', compressed);
-            setPhotoPreview(URL.createObjectURL(compressed));
+            preparedFile = await compressImage(file);
         } catch {
-            form.setData('photo', file);
-            setPhotoPreview(URL.createObjectURL(file));
+            preparedFile = file;
         }
+
+        form.setData('photo', preparedFile);
+        setPhotoPreview(URL.createObjectURL(preparedFile));
+        await analyzePhotoWithAi(preparedFile);
     };
 
     const removePhoto = () => {
-        form.setData('photo', null);
         setPhotoPreview(null);
+        setAiError('');
+        setAiMeta(null);
+        form.setData((prev) => ({
+            ...prev,
+            photo: null,
+            ai_suggested_title: '',
+            ai_detected_object: '',
+            ai_urgency_level: '',
+            ai_initial_action: '',
+        }));
     };
 
     const applyFilter = (key, value) => {
@@ -92,7 +156,19 @@ export default function TicketsIndex({
             onSuccess: () => {
                 setOpen(false);
                 setPhotoPreview(null);
-                form.reset('asset_id', 'room_id', 'title', 'description', 'photo');
+                setAiError('');
+                setAiMeta(null);
+                form.reset(
+                    'asset_id',
+                    'room_id',
+                    'title',
+                    'description',
+                    'photo',
+                    'ai_suggested_title',
+                    'ai_detected_object',
+                    'ai_urgency_level',
+                    'ai_initial_action'
+                );
             },
         });
     };
@@ -245,6 +321,27 @@ export default function TicketsIndex({
                 </div>
             </Card>
 
+            {aiMetrics?.total_analyzed > 0 && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 px-4 py-2.5 text-xs">
+                    <div className="flex items-center gap-2 text-emerald-900">
+                        <span className="inline-flex size-6 items-center justify-center rounded-lg bg-emerald-600 text-white">
+                            <Sparkles className="size-3.5" />
+                        </span>
+                        <div>
+                            <span className="font-semibold">Metrik Evaluasi Gemini AI Vision (TA): </span>
+                            <span className="text-emerald-800">
+                                {aiMetrics.total_analyzed} tiket dianalisis AI · {aiMetrics.verified_count} diverifikasi teknisi ({aiMetrics.accurate_count} akurat, {aiMetrics.inaccurate_count} dikoreksi)
+                            </span>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                            Akurasi: {aiMetrics.accuracy_rate !== null && aiMetrics.accuracy_rate !== undefined ? `${aiMetrics.accuracy_rate}%` : 'Belum ada verifikasi'}
+                        </span>
+                    </div>
+                </div>
+            )}
+
             <Card className="mt-4 overflow-hidden">
                 {tickets.length === 0 ? (
                     <EmptyState
@@ -295,6 +392,14 @@ export default function TicketsIndex({
                                                         Laporan Anda
                                                     </span>
                                                 )}
+                                                {ticket.ai_suggested_title && (
+                                                    <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-violet-200/80">
+                                                        <Sparkles className="size-2.5" />
+                                                        AI Vision
+                                                        {ticket.is_ai_accurate === true && ' · Akurat'}
+                                                        {ticket.is_ai_accurate === false && ' · Koreksi'}
+                                                    </span>
+                                                )}
                                             </div>
                                             <p className={cn('mt-1 truncate text-sm font-semibold', isResolved ? 'text-emerald-950' : 'text-slate-800')}>
                                                 {ticket.title}
@@ -343,16 +448,124 @@ export default function TicketsIndex({
                 open={open}
                 onClose={() => setOpen(false)}
                 title="Laporkan kerusakan"
-                description="Ceritakan kerusakan yang ditemukan agar teknisi dapat menindaklanjuti."
+                description="Unggah foto kerusakan untuk analisis otomatis Gemini AI, lalu tinjau sebelum mengirim."
                 icon={Wrench}
                 footer={
                     <>
                         <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>Batal</Button>
-                        <Button size="sm" onClick={submit} loading={form.processing}>Kirim laporan</Button>
+                        <Button size="sm" onClick={submit} loading={form.processing} disabled={analyzingAi}>
+                            {analyzingAi ? 'Menunggu AI…' : 'Kirim laporan'}
+                        </Button>
                     </>
                 }
             >
                 <form onSubmit={submit} className="space-y-3">
+                    <div>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                            <label className="text-xs font-semibold text-slate-700">
+                                Foto kerusakan <span className="font-normal text-slate-400">(opsional · auto-fill AI)</span>
+                            </label>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                                <Sparkles className="size-3" /> {aiConfigured ? 'Gemini AI Vision' : 'AI Vision'}
+                            </span>
+                        </div>
+                        {photoPreview ? (
+                            <div className="relative overflow-hidden rounded-xl border border-slate-200">
+                                <img src={photoPreview} alt="Pratinjau kerusakan" className="max-h-48 w-full object-cover" />
+                                <button
+                                    type="button"
+                                    onClick={removePhoto}
+                                    className="absolute top-2 right-2 rounded-lg bg-slate-900/70 p-1.5 text-white transition hover:bg-slate-900"
+                                    title="Hapus foto"
+                                >
+                                    <X className="size-3.5" />
+                                </button>
+                                <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-[10px] text-slate-600">
+                                    <span className="truncate">{form.data.photo?.name}</span>
+                                    <div className="ml-2 flex shrink-0 items-center gap-2">
+                                        {form.data.photo && !analyzingAi && (
+                                            <button
+                                                type="button"
+                                                onClick={() => analyzePhotoWithAi(form.data.photo)}
+                                                className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:text-brand-800"
+                                            >
+                                                <Sparkles className="size-3" /> Analisis Ulang AI
+                                            </button>
+                                        )}
+                                        <span className="font-mono text-[9px] text-slate-400">
+                                            {form.data.photo ? `${(form.data.photo.size / 1024).toFixed(0)} KB` : ''}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
+                            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3.5 py-3 text-xs text-slate-500 transition hover:border-brand-400 hover:bg-brand-50/40">
+                                <ImagePlus className="size-4 shrink-0 text-brand-600" />
+                                <div className="min-w-0">
+                                    <p className="truncate font-medium text-slate-700">Pilih foto bukti kerusakan (JPG, PNG, WEBP · maks 4 MB)</p>
+                                    <p className="truncate text-[10px] text-slate-400">AI akan mendeteksi objek, judul laporan, tingkat urgensi, &amp; saran penanganan</p>
+                                </div>
+                                <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="sr-only"
+                                    onChange={handlePhotoChange}
+                                />
+                            </label>
+                        )}
+                        {form.errors.photo && <p className="mt-1 text-[11px] font-medium text-rose-600">{form.errors.photo}</p>}
+
+                        {analyzingAi && (
+                            <div className="mt-2 flex items-center gap-2.5 rounded-xl border border-brand-200 bg-brand-50/70 px-3.5 py-2.5 text-xs text-brand-800">
+                                <Loader2 className="size-4 shrink-0 animate-spin text-brand-600" />
+                                <div>
+                                    <p className="font-semibold">AI sedang menganalisis kerusakan…</p>
+                                    <p className="text-[10px] text-brand-700/80">Mengenali objek aset sekolah, tingkat urgensi, dan rekomendasi awal teknisi.</p>
+                                </div>
+                            </div>
+                        )}
+
+                        {!analyzingAi && aiError && (
+                            <div className="mt-2 flex items-start justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[11px] text-rose-700">
+                                <div className="flex items-start gap-2">
+                                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                                    <span>{aiError}</span>
+                                </div>
+                                {form.data.photo && (
+                                    <button
+                                        type="button"
+                                        onClick={() => analyzePhotoWithAi(form.data.photo)}
+                                        className="shrink-0 font-semibold underline hover:text-rose-900"
+                                    >
+                                        Coba lagi
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        {!analyzingAi && form.data.ai_suggested_title && (
+                            <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5 text-[11px] text-emerald-900">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
+                                        <Bot className="size-3.5" /> Hasil Deteksi Gemini AI
+                                    </span>
+                                    {aiMeta?.latency_ms && (
+                                        <span className="font-mono text-[10px] text-emerald-700/80">
+                                            {aiMeta.model} · {aiMeta.latency_ms} ms
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="mt-1.5 grid gap-1 text-[11px] text-emerald-800">
+                                    <p><span className="font-semibold">Objek terdeteksi:</span> {form.data.ai_detected_object || '—'}</p>
+                                    <p><span className="font-semibold">Rekomendasi awal:</span> {form.data.ai_initial_action || '—'}</p>
+                                </div>
+                                <p className="mt-1.5 text-[10px] text-emerald-700/80">
+                                    Kolom Judul, Tingkat Urgensi, dan Catatan/Deskripsi telah diisi otomatis. Anda tetap dapat menyuntingnya di bawah sebelum mengirim.
+                                </p>
+                            </div>
+                        )}
+                    </div>
+
                     <Select
                         label="Aset yang rusak"
                         value={form.data.asset_id}
@@ -392,13 +605,14 @@ export default function TicketsIndex({
                     />
 
                     <Textarea
-                        label="Deskripsi kerusakan"
+                        label="Deskripsi kerusakan & catatan awal"
                         required
                         rows={4}
                         value={form.data.description}
                         onChange={(event) => form.setData('description', event.target.value)}
                         error={form.errors.description}
                         placeholder="Jelaskan gejala, lokasi, dan kondisi terkini…"
+                        hint="Diisi otomatis dari saran Gemini AI saat foto diunggah; dapat disunting sesuai kondisi aktual."
                     />
 
                     <Select
@@ -412,41 +626,6 @@ export default function TicketsIndex({
                             <option key={key} value={key}>{label}</option>
                         ))}
                     </Select>
-
-                    <div>
-                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">Foto kerusakan</label>
-                        {photoPreview ? (
-                            <div className="relative overflow-hidden rounded-xl border border-slate-200">
-                                <img src={photoPreview} alt="Pratinjau kerusakan" className="max-h-48 w-full object-cover" />
-                                <button
-                                    type="button"
-                                    onClick={removePhoto}
-                                    className="absolute top-2 right-2 rounded-lg bg-slate-900/70 p-1.5 text-white transition hover:bg-slate-900"
-                                    title="Hapus foto"
-                                >
-                                    <X className="size-3.5" />
-                                </button>
-                                <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-[10px] text-slate-600">
-                                    <span className="truncate">{form.data.photo?.name}</span>
-                                    <span className="ml-2 shrink-0 font-mono text-[9px] text-slate-400">
-                                        {form.data.photo ? `${(form.data.photo.size / 1024).toFixed(0)} KB` : ''}
-                                    </span>
-                                </div>
-                            </div>
-                        ) : (
-                            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3.5 py-3 text-xs text-slate-500 transition hover:border-brand-400 hover:bg-brand-50/40">
-                                <ImagePlus className="size-4 text-brand-600" />
-                                <span className="truncate">Pilih foto bukti kerusakan (JPG, PNG, WEBP)</span>
-                                <input
-                                    type="file"
-                                    accept="image/*"
-                                    className="sr-only"
-                                    onChange={handlePhotoChange}
-                                />
-                            </label>
-                        )}
-                        {form.errors.photo && <p className="mt-1 text-[11px] font-medium text-rose-600">{form.errors.photo}</p>}
-                    </div>
 
                     <p className="rounded-lg bg-amber-50 px-3 py-2 text-[10px] text-amber-700">
                         Laporan akan diteruskan ke admin sarana prasarana dan teknisi. Anda dapat memantau statusnya di halaman ini.

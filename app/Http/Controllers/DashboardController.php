@@ -257,6 +257,8 @@ class DashboardController extends Controller
             'pendingDamageReports' => $pendingDamageReports,
             'resolvedMyReports' => $resolvedMyReports,
             'canViewDamageAlerts' => $isTechnicianOrSuperAdmin,
+            'aiMetrics' => DamageTicket::aiMetrics(),
+            'aiConfigured' => filled(config('services.gemini.key')),
             'filters' => $filters,
             'filterOptions' => [
                 'buildings' => $buildings,

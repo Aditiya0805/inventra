@@ -6,8 +6,10 @@ use App\Models\Asset;
 use App\Models\DamageTicket;
 use App\Models\Room;
 use App\Models\User;
+use App\Services\GeminiVisionService;
 use App\Support\AuditLogger;
 use App\Support\Notifier;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -15,6 +17,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class DamageTicketController extends Controller
 {
@@ -83,11 +86,35 @@ class DamageTicketController extends Controller
             'technicians' => User::where('role', 'teknisi')->where('is_active', true)->get(['id', 'name']),
             'stats' => [
                 'open' => DamageTicket::whereIn('status', ['dilaporkan', 'diverifikasi', 'dalam_perbaikan'])->count(),
-                'urgent' => DamageTicket::where('urgency', 'tinggi')->whereIn('status', ['dilaporkan', 'diverifikasi', 'dalam_perbaikan'])->count(),
+                'urgent' => DamageTicket::whereIn('urgency', ['tinggi', 'kritis'])->whereIn('status', ['dilaporkan', 'diverifikasi', 'dalam_perbaikan'])->count(),
                 'done_month' => DamageTicket::where('status', 'selesai')->whereMonth('resolved_at', now()->month)->whereYear('resolved_at', now()->year)->count(),
                 'cost_month' => (float) DamageTicket::where('status', 'selesai')->whereMonth('resolved_at', now()->month)->whereYear('resolved_at', now()->year)->sum('cost'),
             ],
+            'aiMetrics' => DamageTicket::aiMetrics(),
+            'aiConfigured' => filled(config('services.gemini.key')),
         ]);
+    }
+
+    public function analyzePhoto(Request $request, GeminiVisionService $gemini): JsonResponse
+    {
+        $request->validate([
+            'photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+        ], [
+            'photo.required' => 'Pilih foto bukti kerusakan terlebih dahulu.',
+            'photo.image' => 'File harus berupa gambar/foto yang valid.',
+            'photo.mimes' => 'Format foto yang didukung: JPG, JPEG, PNG, atau WEBP.',
+            'photo.max' => 'Ukuran foto untuk analisis AI maksimal 4 MB.',
+        ]);
+
+        try {
+            $analysis = $gemini->analyzeDamagePhoto($request->file('photo'));
+
+            return response()->json($analysis);
+        } catch (Throwable $exception) {
+            return response()->json([
+                'message' => $exception->getMessage() ?: 'Gagal menganalisis foto kerusakan dengan Gemini AI.',
+            ], 503);
+        }
     }
 
     public function store(Request $request): RedirectResponse
@@ -99,6 +126,10 @@ class DamageTicketController extends Controller
             'description' => ['required', 'string', 'max:2000'],
             'urgency' => ['required', Rule::in(array_keys(DamageTicket::URGENCIES))],
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:20480'],
+            'ai_suggested_title' => ['nullable', 'string', 'max:150'],
+            'ai_detected_object' => ['nullable', 'string', 'max:150'],
+            'ai_urgency_level' => ['nullable', Rule::in(['rendah', 'sedang', 'tinggi', 'kritis'])],
+            'ai_initial_action' => ['nullable', 'string', 'max:2000'],
         ], [
             'photo.uploaded' => 'Ukuran foto terlalu besar atau gagal diunggah ke server.',
             'photo.max' => 'Ukuran foto maksimal adalah 20 MB.',
@@ -122,6 +153,10 @@ class DamageTicketController extends Controller
             'urgency' => $data['urgency'],
             'status' => 'dilaporkan',
             'photo' => $request->hasFile('photo') ? $request->file('photo')->store('tickets', 'public') : null,
+            'ai_suggested_title' => $data['ai_suggested_title'] ?? null,
+            'ai_detected_object' => $data['ai_detected_object'] ?? null,
+            'ai_urgency_level' => $data['ai_urgency_level'] ?? null,
+            'ai_initial_action' => $data['ai_initial_action'] ?? null,
         ]);
 
         if ($asset) {
@@ -141,7 +176,7 @@ class DamageTicketController extends Controller
             'Laporan kerusakan baru',
             "{$request->user()->name} melaporkan: {$ticket->title}.".($asset ? " Aset: {$asset->name}." : ''),
             route('tickets.show', $ticket),
-            $ticket->urgency === 'tinggi' ? 'danger' : 'warning',
+            in_array($ticket->urgency, ['tinggi', 'kritis'], true) ? 'danger' : 'warning',
         );
 
         return redirect()->route('tickets.show', $ticket)->with('success', 'Laporan kerusakan berhasil dikirim.');
@@ -174,11 +209,8 @@ class DamageTicketController extends Controller
             'cost' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
             'repair_notes' => ['nullable', 'string', 'max:2000'],
             'urgency' => ['nullable', Rule::in(array_keys(DamageTicket::URGENCIES))],
+            'is_ai_accurate' => ['nullable', 'boolean'],
         ]);
-
-        if ($ticket->status === $data['status'] && empty($data['technician_id']) && ! isset($data['cost'])) {
-            return back()->with('error', 'Tidak ada perubahan yang disimpan.');
-        }
 
         $oldStatus = $ticket->status;
         $asset = $ticket->asset ? Asset::with('stock')->find($ticket->asset_id) : null;
@@ -190,6 +222,7 @@ class DamageTicketController extends Controller
             'cost' => $data['cost'] ?? $ticket->cost,
             'repair_notes' => $data['repair_notes'] ?? $ticket->repair_notes,
             'urgency' => $data['urgency'] ?? $ticket->urgency,
+            'is_ai_accurate' => array_key_exists('is_ai_accurate', $data) ? $data['is_ai_accurate'] : $ticket->is_ai_accurate,
             'verified_at' => $data['status'] !== 'dilaporkan' && ! $ticket->verified_at ? now() : $ticket->verified_at,
             'resolved_at' => in_array($data['status'], ['selesai', 'tidak_dapat_diperbaiki'], true) ? now() : null,
         ]);
@@ -214,6 +247,25 @@ class DamageTicketController extends Controller
         }
 
         return back()->with('success', 'Tiket kerusakan berhasil diperbarui.');
+    }
+
+    public function evaluateAi(Request $request, DamageTicket $ticket): RedirectResponse
+    {
+        abort_unless($request->user()?->canHandleTickets(), 403, 'Hanya Teknisi yang dapat memverifikasi akurasi AI.');
+
+        $data = $request->validate([
+            'is_ai_accurate' => ['required', 'boolean'],
+        ]);
+
+        $ticket->update([
+            'is_ai_accurate' => (bool) $data['is_ai_accurate'],
+            'verified_at' => $ticket->verified_at ?? now(),
+        ]);
+
+        $label = $data['is_ai_accurate'] ? 'Akurat' : 'Kurang Akurat';
+        AuditLogger::log('updated', 'tiket_kerusakan', $ticket->id, "Menandai evaluasi prediksi AI pada {$ticket->code}: {$label}");
+
+        return back()->with('success', "Evaluasi akurasi AI disimpan: {$label}.");
     }
 
     public function destroy(Request $request, DamageTicket $ticket): RedirectResponse

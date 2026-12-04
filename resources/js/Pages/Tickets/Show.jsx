@@ -1,6 +1,7 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
+    Bot,
     CalendarDays,
     CheckCircle2,
     ClipboardList,
@@ -9,6 +10,9 @@ import {
     Image as ImageIcon,
     MessageSquare,
     Package,
+    Sparkles,
+    ThumbsDown,
+    ThumbsUp,
     Trash2,
     User,
     Wrench,
@@ -58,6 +62,23 @@ export default function TicketShow({ ticket, technicians, statuses, urgencies, t
         router.delete(`/tiket/${ticket.id}`, {
             onFinish: () => setConfirmDelete(false),
         });
+    };
+
+    const [evaluatingAi, setEvaluatingAi] = useState(null);
+    const hasAiAnalysis = Boolean(
+        ticket.ai_suggested_title || ticket.ai_detected_object || ticket.ai_urgency_level || ticket.ai_initial_action
+    );
+
+    const evaluateAiAccuracy = (isAccurate) => {
+        setEvaluatingAi(isAccurate ? 'accurate' : 'inaccurate');
+        router.post(
+            `/tiket/${ticket.id}/ai-evaluation`,
+            { is_ai_accurate: isAccurate },
+            {
+                preserveScroll: true,
+                onFinish: () => setEvaluatingAi(null),
+            }
+        );
     };
 
     return (
@@ -155,6 +176,130 @@ export default function TicketShow({ ticket, technicians, statuses, urgencies, t
                             )}
                         </div>
                     </Card>
+
+                    {hasAiAnalysis && (
+                        <Card>
+                            <CardHeader
+                                title="Evaluasi Akurasi Gemini AI"
+                                description="Perbandingan prediksi awal AI dengan laporan & verifikasi teknisi (metrik Tugas Akhir)"
+                                icon={Sparkles}
+                                actions={
+                                    ticket.is_ai_accurate === true ? (
+                                        <Badge status="selesai" label="Prediksi AI Akurat" />
+                                    ) : ticket.is_ai_accurate === false ? (
+                                        <Badge status="ditolak" label="Kurang Akurat" />
+                                    ) : (
+                                        <Badge status="menunggu" label="Menunggu Verifikasi" />
+                                    )
+                                }
+                            />
+                            <div className="space-y-4 p-5">
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5">
+                                        <p className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                            <Bot className="size-3.5 text-brand-600" /> Saran Gemini AI
+                                        </p>
+                                        <dl className="mt-2.5 space-y-2 text-xs">
+                                            <div>
+                                                <dt className="text-[10px] text-slate-400">Objek terdeteksi</dt>
+                                                <dd className="font-semibold text-slate-800">{ticket.ai_detected_object || '—'}</dd>
+                                            </div>
+                                            <div>
+                                                <dt className="text-[10px] text-slate-400">Judul saran AI</dt>
+                                                <dd className="font-medium text-slate-700">{ticket.ai_suggested_title || '—'}</dd>
+                                            </div>
+                                            <div>
+                                                <dt className="text-[10px] text-slate-400">Tingkat urgensi AI</dt>
+                                                <dd className="mt-0.5">
+                                                    {ticket.ai_urgency_level ? <Badge status={ticket.ai_urgency_level} /> : '—'}
+                                                </dd>
+                                            </div>
+                                        </dl>
+                                    </div>
+
+                                    <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                                        <p className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                            <Wrench className="size-3.5 text-emerald-600" /> Laporan Aktual
+                                        </p>
+                                        <dl className="mt-2.5 space-y-2 text-xs">
+                                            <div>
+                                                <dt className="text-[10px] text-slate-400">Aset / Ruangan terhubung</dt>
+                                                <dd className="font-semibold text-slate-800">
+                                                    {ticket.asset?.name ?? ticket.room?.name ?? '—'}
+                                                </dd>
+                                            </div>
+                                            <div>
+                                                <dt className="text-[10px] text-slate-400">Judul final laporan</dt>
+                                                <dd className="font-medium text-slate-700">
+                                                    {ticket.title}
+                                                    {ticket.ai_suggested_title && ticket.ai_suggested_title === ticket.title && (
+                                                        <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700">
+                                                            Sesuai saran AI
+                                                        </span>
+                                                    )}
+                                                </dd>
+                                            </div>
+                                            <div>
+                                                <dt className="text-[10px] text-slate-400">Tingkat urgensi aktual</dt>
+                                                <dd className="mt-0.5 flex items-center gap-2">
+                                                    <Badge status={ticket.urgency} />
+                                                    {ticket.ai_urgency_level && ticket.ai_urgency_level === ticket.urgency && (
+                                                        <span className="text-[10px] font-medium text-emerald-700">Cocok</span>
+                                                    )}
+                                                </dd>
+                                            </div>
+                                        </dl>
+                                    </div>
+                                </div>
+
+                                {ticket.ai_initial_action && (
+                                    <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 px-3.5 py-2.5">
+                                        <p className="text-[10px] font-bold tracking-wide text-emerald-800 uppercase">
+                                            Rekomendasi tindakan awal AI
+                                        </p>
+                                        <p className="mt-1 whitespace-pre-line text-xs text-slate-700">{ticket.ai_initial_action}</p>
+                                    </div>
+                                )}
+
+                                {canUpdate ? (
+                                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                                        <div>
+                                            <p className="text-xs font-semibold text-slate-800">Konfirmasi Akurasi Prediksi AI</p>
+                                            <p className="text-[11px] text-slate-500">
+                                                Verifikasi apakah objek, urgensi, dan saran AI sesuai dengan kondisi lapangan.
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={ticket.is_ai_accurate === true ? 'primary' : 'outline'}
+                                                loading={evaluatingAi === 'accurate'}
+                                                onClick={() => evaluateAiAccuracy(true)}
+                                            >
+                                                <ThumbsUp className="size-3.5" /> Prediksi AI Akurat
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={ticket.is_ai_accurate === false ? 'danger' : 'outline'}
+                                                loading={evaluatingAi === 'inaccurate'}
+                                                onClick={() => evaluateAiAccuracy(false)}
+                                            >
+                                                <ThumbsDown className="size-3.5" /> Kurang Akurat
+                                            </Button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p className="border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">
+                                        {ticket.is_ai_accurate === null || ticket.is_ai_accurate === undefined
+                                            ? 'Menunggu teknisi melakukan verifikasi lapangan terhadap akurasi prediksi AI.'
+                                            : `Teknisi telah memverifikasi prediksi AI pada tiket ini sebagai ${ticket.is_ai_accurate ? 'akurat' : 'kurang akurat'}.`}
+                                    </p>
+                                )}
+                            </div>
+                        </Card>
+                    )}
 
                     <Card>
                         <CardHeader title="Riwayat penanganan" description="Alur tiket dari laporan hingga selesai" icon={Clock} />

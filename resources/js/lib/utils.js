@@ -91,6 +91,7 @@ export const STATUS_META = {
     rendah: { label: 'Rendah', color: 'slate' },
     sedang: { label: 'Sedang', color: 'amber' },
     tinggi: { label: 'Tinggi', color: 'rose' },
+    kritis: { label: 'Kritis', color: 'fuchsia' },
     draft: { label: 'Draft', color: 'amber' },
     aktif: { label: 'Aktif', color: 'emerald' },
     nonaktif: { label: 'Nonaktif', color: 'slate' },
@@ -179,7 +180,9 @@ export async function compressImage(file, maxWidth = 1920, maxHeight = 1920, qua
                             resolve(file);
                         } else {
                             const ext = outType === 'image/jpeg' ? '.jpg' : '.png';
-                            const newName = file.name.replace(/\.[^/.]+$/, ext);
+                            const newName = /\.[^/.]+$/.test(file.name)
+                                ? file.name.replace(/\.[^/.]+$/, ext)
+                                : `${file.name}${ext}`;
                             const newFile = new File([blob], newName, {
                                 type: outType,
                                 lastModified: Date.now(),
@@ -197,4 +200,37 @@ export async function compressImage(file, maxWidth = 1920, maxHeight = 1920, qua
         reader.onerror = () => resolve(file);
         reader.readAsDataURL(file);
     });
+}
+
+export function getCsrfToken() {
+    if (typeof document === 'undefined') return '';
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+}
+
+export async function postCsrfJson(url, payload) {
+    const isFormData = typeof FormData !== 'undefined' && payload instanceof FormData;
+    const headers = {
+        Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-CSRF-TOKEN': getCsrfToken(),
+    };
+
+    if (!isFormData) {
+        headers['Content-Type'] = 'application/json';
+    }
+
+    const response = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        body: isFormData ? payload : JSON.stringify(payload),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const firstValidationError = data?.errors ? Object.values(data.errors).flat()[0] : null;
+        throw new Error(firstValidationError || data?.message || 'Permintaan gagal diproses.');
+    }
+
+    return data;
 }

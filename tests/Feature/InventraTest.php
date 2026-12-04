@@ -12,6 +12,7 @@ use App\Models\RoomBooking;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -463,5 +464,226 @@ class InventraTest extends TestCase
             ->assertInertia(fn ($page) => $page->component('Auth/Login'));
 
         $this->assertGuest();
+    }
+
+    public function test_gemini_vision_endpoint_analyzes_photo_and_persists_ai_evaluation_workflow(): void
+    {
+        Storage::fake('public');
+
+        config([
+            'services.gemini.key' => 'test-gemini-api-key',
+            'services.gemini.model' => 'gemini-2.5-flash',
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent' => Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [
+                                [
+                                    'text' => json_encode([
+                                        'judul_laporan' => 'Proyektor LCD Ruang Kelas Mati Total',
+                                        'nama_objek' => 'Proyektor LCD',
+                                        'tingkat_urgensi' => 'kritis',
+                                        'rekomendasi_tindakan' => 'Cabut kabel daya proyektor, periksa MCB ruangan, dan jadwalkan pengecekan modul power supply.',
+                                    ], JSON_THROW_ON_ERROR),
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $viewer = User::where('role', 'viewer')->firstOrFail();
+        $guru = User::where('email', 'guru@inventra.sch.id')->firstOrFail();
+        $superAdmin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+        $teknisi = User::where('email', 'teknisi@inventra.sch.id')->firstOrFail();
+        $room = Room::firstOrFail();
+
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+        $validPhoto = UploadedFile::fake()->createWithContent('kerusakan.png', $pngBytes);
+
+        // Viewer tidak diizinkan menganalisis foto kerusakan
+        $this->actingAs($viewer)
+            ->postJson('/tiket/analyze-photo', ['photo' => $validPhoto])
+            ->assertForbidden();
+
+        // Guru mengunggah foto > 4 MB ditolak validasi
+        $oversizedPhoto = UploadedFile::fake()->createWithContent('terlalu-besar.png', $pngBytes.str_repeat("\0", 4300 * 1024));
+        $this->actingAs($guru)
+            ->postJson('/tiket/analyze-photo', ['photo' => $oversizedPhoto])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('photo');
+
+        // Guru mengunggah foto valid dan menerima JSON terstruktur dari GeminiVisionService
+        $analysisResponse = $this->actingAs($guru)
+            ->postJson('/tiket/analyze-photo', ['photo' => $validPhoto]);
+
+        $analysisResponse
+            ->assertOk()
+            ->assertJson([
+                'judul_laporan' => 'Proyektor LCD Ruang Kelas Mati Total',
+                'nama_objek' => 'Proyektor LCD',
+                'tingkat_urgensi' => 'kritis',
+                'rekomendasi_tindakan' => 'Cabut kabel daya proyektor, periksa MCB ruangan, dan jadwalkan pengecekan modul power supply.',
+                'model' => 'gemini-2.5-flash',
+            ]);
+
+        Http::assertSent(function ($request) {
+            $body = $request->data();
+            $promptText = $body['contents'][0]['parts'][0]['text'] ?? '';
+
+            return $request->url() === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
+                && $request->hasHeader('x-goog-api-key', 'test-gemini-api-key')
+                && ($body['generationConfig']['temperature'] ?? null) === 0.2
+                && ($body['generationConfig']['responseMimeType'] ?? null) === 'application/json'
+                && isset($body['contents'][0]['parts'][1]['inlineData']['data'])
+                && str_contains($promptText, 'Kategori aset:');
+        });
+
+        // Guru menyunting sebagian saran AI lalu mengirim tiket beserta snapshot prediksi asli AI
+        $storePhoto = UploadedFile::fake()->createWithContent('bukti-akhir.png', $pngBytes);
+        $this->actingAs($guru)
+            ->post('/tiket', [
+                'room_id' => $room->id,
+                'title' => 'Proyektor Ruang Kelas X Mati Total Setelah Hujan',
+                'description' => 'User menyunting deskripsi berdasarkan hasil AI: kabel daya tampak panas.',
+                'urgency' => 'tinggi',
+                'photo' => $storePhoto,
+                'ai_suggested_title' => 'Proyektor LCD Ruang Kelas Mati Total',
+                'ai_detected_object' => 'Proyektor LCD',
+                'ai_urgency_level' => 'kritis',
+                'ai_initial_action' => 'Cabut kabel daya proyektor, periksa MCB ruangan, dan jadwalkan pengecekan modul power supply.',
+            ])
+            ->assertRedirect();
+
+        $ticket = DamageTicket::where('title', 'Proyektor Ruang Kelas X Mati Total Setelah Hujan')->firstOrFail();
+        $this->assertSame('tinggi', $ticket->urgency);
+        $this->assertSame('Proyektor LCD Ruang Kelas Mati Total', $ticket->ai_suggested_title);
+        $this->assertSame('Proyektor LCD', $ticket->ai_detected_object);
+        $this->assertSame('kritis', $ticket->ai_urgency_level);
+        $this->assertNull($ticket->is_ai_accurate);
+
+        // Selain Teknisi dilarang menilai akurasi AI
+        $this->actingAs($guru)
+            ->post("/tiket/{$ticket->id}/ai-evaluation", ['is_ai_accurate' => true])
+            ->assertForbidden();
+        $this->actingAs($superAdmin)
+            ->post("/tiket/{$ticket->id}/ai-evaluation", ['is_ai_accurate' => true])
+            ->assertForbidden();
+
+        // Teknisi mengonfirmasi bahwa prediksi AI akurat
+        $this->actingAs($teknisi)
+            ->post("/tiket/{$ticket->id}/ai-evaluation", ['is_ai_accurate' => true])
+            ->assertRedirect();
+
+        $this->assertTrue($ticket->fresh()->is_ai_accurate);
+
+        $metrics = DamageTicket::aiMetrics();
+        $this->assertGreaterThanOrEqual(1, $metrics['total_analyzed']);
+        $this->assertGreaterThanOrEqual(1, $metrics['accurate_count']);
+        $this->assertSame(100.0, $metrics['accuracy_rate']);
+    }
+
+    public function test_dashboard_ai_assistant_responds_with_database_context(): void
+    {
+        config([
+            'services.gemini.key' => 'test-gemini-api-key',
+            'services.gemini.model' => 'gemini-3.5-flash-lite',
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent' => Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [
+                                [
+                                    'thought' => true,
+                                    'text' => 'Internal reasoning that must be filtered out.',
+                                ],
+                                [
+                                    'text' => 'Saat ini prioritas utama adalah menindaklanjuti tiket kerusakan terbuka pada fasilitas sekolah.',
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        // Tamu harus dialihkan saat mengakses AI Assistant
+        $this->postJson('/dashboard/ai-assistant', ['question' => 'Apa kondisi aset?'])
+            ->assertUnauthorized();
+
+        $superAdmin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+
+        $this->actingAs($superAdmin)
+            ->postJson('/dashboard/ai-assistant', [
+                'question' => 'Aset apa yang paling mendesak diperbaiki saat ini?',
+                'history' => [
+                    ['role' => 'user', 'text' => 'Halo AI'],
+                    ['role' => 'model', 'text' => 'Halo! Ada yang bisa dibantu?'],
+                ],
+            ])
+            ->assertOk()
+            ->assertJson([
+                'reply' => 'Saat ini prioritas utama adalah menindaklanjuti tiket kerusakan terbuka pada fasilitas sekolah.',
+                'model' => 'gemini-3.5-flash-lite',
+            ]);
+
+        Http::assertSent(function ($request) {
+            $body = $request->data();
+            $systemInstruction = $body['systemInstruction']['parts'][0]['text'] ?? '';
+
+            return $request->url() === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'
+                && str_contains($systemInstruction, 'DATA SISTEM REAL-TIME')
+                && count($body['contents']) === 3;
+        });
+
+        $this->actingAs($superAdmin)
+            ->get('/dashboard')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Dashboard')
+                ->has('aiMetrics')
+                ->where('aiConfigured', true));
+    }
+
+    public function test_gemini_client_falls_back_automatically_when_model_returns_404(): void
+    {
+        config([
+            'services.gemini.key' => 'test-gemini-api-key',
+            'services.gemini.model' => 'gemini-2.5-flash',
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent' => Http::response([
+                'error' => ['message' => 'This model models/gemini-2.5-flash is no longer available to new users.'],
+            ], 404),
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent' => Http::response([
+                'candidates' => [
+                    [
+                        'content' => [
+                            'parts' => [
+                                ['text' => 'Respons berhasil melalui model fallback gemini-3.5-flash-lite.'],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $superAdmin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+
+        $this->actingAs($superAdmin)
+            ->postJson('/dashboard/ai-assistant', ['question' => 'Ringkas kondisi inventaris.'])
+            ->assertOk()
+            ->assertJson([
+                'reply' => 'Respons berhasil melalui model fallback gemini-3.5-flash-lite.',
+                'model' => 'gemini-3.5-flash-lite',
+            ]);
     }
 }

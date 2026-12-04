@@ -3,6 +3,7 @@ import {
     AlertTriangle,
     ArrowRight,
     ArrowUpRight,
+    Bot,
     Boxes,
     CalendarClock,
     CheckCircle2,
@@ -13,10 +14,13 @@ import {
     Plus,
     QrCode,
     RotateCcw,
+    Sparkles,
     Ticket,
     TrendingUp,
     Wrench,
 } from 'lucide-react';
+import { useState } from 'react';
+import AiAssistantWidget from '../Components/AiAssistantWidget';
 import AppLayout from '../Components/AppLayout';
 import Badge from '../Components/Badge';
 import Button, { buttonClass } from '../Components/Button';
@@ -116,11 +120,14 @@ export default function Dashboard({
     pendingDamageReports = [],
     resolvedMyReports = [],
     canViewDamageAlerts = false,
+    aiMetrics = {},
+    aiConfigured = false,
     filters,
     filterOptions,
     threshold,
     today,
 }) {
+    const [aiOpen, setAiOpen] = useState(false);
     const { auth } = usePage().props;
     const can = auth?.user?.can ?? {};
     const user = auth?.user;
@@ -623,6 +630,70 @@ export default function Dashboard({
                     </div>
                 </Card>
             </div>
+
+            <Card className="mt-5 overflow-hidden border-emerald-200/80 bg-gradient-to-br from-white via-emerald-50/35 to-slate-50">
+                <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+                    <div className="max-w-2xl">
+                        <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-emerald-800 uppercase">
+                            <Sparkles className="size-3" /> Integrasi Gemini AI Multimodal
+                        </div>
+                        <h3 className="mt-2 text-base font-bold text-slate-900">
+                            Asisten Inventaris &amp; Evaluasi Akurasi Diagnosis Kerusakan
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-600">
+                            Tanyakan kondisi inventaris, status tiket prioritas, atau jadwal peminjaman secara real-time dengan AI Assistant, serta pantau metrik ketepatan prediksi Gemini Vision untuk verifikasi teknisi.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Link href="/tiket" className={buttonClass('outline', 'sm')}>
+                            Lihat Tiket AI <ArrowRight className="size-3.5" />
+                        </Link>
+                        <button
+                            type="button"
+                            onClick={() => setAiOpen(true)}
+                            className={buttonClass('primary', 'sm')}
+                        >
+                            <Bot className="size-3.5" /> Buka AI Assistant
+                        </button>
+                    </div>
+                </div>
+                <div className="grid gap-3 border-t border-emerald-100 bg-white/75 px-5 py-3.5 sm:grid-cols-4">
+                    <div className="rounded-xl border border-slate-200/70 bg-white px-3.5 py-2.5">
+                        <p className="text-[10px] font-semibold tracking-wide text-slate-400 uppercase">Tiket Dianalisis AI</p>
+                        <p className="mt-0.5 text-lg font-bold text-slate-900">{formatNumber(aiMetrics.total_analyzed ?? 0)}</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200/70 bg-white px-3.5 py-2.5">
+                        <p className="text-[10px] font-semibold tracking-wide text-slate-400 uppercase">Sudah Diverifikasi</p>
+                        <p className="mt-0.5 text-lg font-bold text-slate-900">{formatNumber(aiMetrics.verified_count ?? 0)}</p>
+                    </div>
+                    <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 px-3.5 py-2.5">
+                        <p className="text-[10px] font-semibold tracking-wide text-emerald-700 uppercase">Prediksi Akurat</p>
+                        <p className="mt-0.5 text-lg font-bold text-emerald-800">
+                            {formatNumber(aiMetrics.accurate_count ?? 0)}
+                            {aiMetrics.inaccurate_count > 0 && (
+                                <span className="ml-1.5 text-xs font-medium text-rose-600">
+                                    ({formatNumber(aiMetrics.inaccurate_count)} koreksi)
+                                </span>
+                            )}
+                        </p>
+                    </div>
+                    <div className="rounded-xl border border-brand-200/70 bg-brand-50/50 px-3.5 py-2.5">
+                        <p className="text-[10px] font-semibold tracking-wide text-brand-700 uppercase">Tingkat Akurasi TA</p>
+                        <p className="mt-0.5 text-lg font-bold text-brand-800">
+                            {aiMetrics.accuracy_rate !== null && aiMetrics.accuracy_rate !== undefined
+                                ? `${aiMetrics.accuracy_rate}%`
+                                : 'Menunggu Verifikasi'}
+                        </p>
+                    </div>
+                </div>
+            </Card>
+
+            <AiAssistantWidget
+                open={aiOpen}
+                onOpenChange={setAiOpen}
+                aiConfigured={aiConfigured}
+                aiMetrics={aiMetrics}
+            />
         </AppLayout>
     );
 }

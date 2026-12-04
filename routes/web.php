@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AiAssistantController;
 use App\Http\Controllers\AssetCategoryController;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\AssetImportExportController;
@@ -36,6 +37,7 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::post('/dashboard/ai-assistant', [AiAssistantController::class, 'ask'])->name('dashboard.ai-assistant');
 
     // Ruangan & pemesanan
     Route::get('/ruangan', [RoomController::class, 'index'])->name('rooms.index');
@@ -79,9 +81,17 @@ Route::middleware('auth')->group(function () {
 
     // Tiket kerusakan (Laporan oleh semua pengguna aktif, tindak lanjut perbaikan khusus Teknisi)
     Route::get('/tiket', [DamageTicketController::class, 'index'])->name('tickets.index');
+    Route::post('/tiket/analyze-photo', [DamageTicketController::class, 'analyzePhoto'])
+        ->name('tickets.analyze-photo')
+        ->middleware('role:super_admin,admin_sarpras,guru,teknisi');
+    Route::post('/tickets/analyze-photo', [DamageTicketController::class, 'analyzePhoto'])
+        ->middleware('role:super_admin,admin_sarpras,guru,teknisi');
     Route::post('/tiket', [DamageTicketController::class, 'store'])->name('tickets.store')->middleware('role:super_admin,admin_sarpras,guru,teknisi');
     Route::get('/tiket/{ticket}', [DamageTicketController::class, 'show'])->name('tickets.show');
     Route::put('/tiket/{ticket}', [DamageTicketController::class, 'update'])->name('tickets.update')->middleware('role:teknisi');
+    Route::post('/tiket/{ticket}/ai-evaluation', [DamageTicketController::class, 'evaluateAi'])
+        ->name('tickets.ai-evaluation')
+        ->middleware('role:teknisi');
     Route::delete('/tiket/{ticket}', [DamageTicketController::class, 'destroy'])->name('tickets.destroy')->middleware('role:teknisi');
 
     // Mutasi (khusus Admin Sarpras)
