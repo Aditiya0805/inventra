@@ -741,4 +741,61 @@ class InventraTest extends TestCase
         $this->get('/storage/../../.env')
             ->assertNotFound();
     }
+
+    public function test_security_headers_csv_sanitization_and_rate_limiting(): void
+    {
+        // 1. Security Headers pada response web
+        $this->get('/login')
+            ->assertOk()
+            ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+            ->assertHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+
+        // 2. Sanitasi Formula Injection pada export CSV & tanggal laporan tidak valid
+        $sarpras = User::where('email', 'sarpras@inventra.sch.id')->firstOrFail();
+        $superAdmin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+        $category = AssetCategory::where('tracking_type', 'individual')->firstOrFail();
+        $room = Room::firstOrFail();
+
+        Asset::create([
+            'code' => 'SEC-0001',
+            'name' => '=cmd|"/C calc"!A0',
+            'category_id' => $category->id,
+            'room_id' => $room->id,
+            'status' => 'tersedia',
+            'value' => 100000,
+            'notes' => '@SUM(1+1)',
+        ]);
+
+        $csvResponse = $this->actingAs($sarpras)->get('/aset/export?format=csv')->assertOk();
+        $csvContent = $csvResponse->streamedContent();
+        $this->assertStringContainsString("'=cmd|", $csvContent);
+        $this->assertStringContainsString("'@SUM(1+1)", $csvContent);
+
+        $this->actingAs($superAdmin)
+            ->get('/laporan?from=bukan-tanggal&to=invalid')
+            ->assertOk();
+
+        // 3. Rate limit endpoint Gemini AI Assistant (maks 15/menit)
+        config([
+            'services.gemini.key' => 'test-gemini-api-key',
+            'services.gemini.model' => 'gemini-3.5-flash-lite',
+        ]);
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent' => Http::response([
+                'candidates' => [['content' => ['parts' => [['text' => 'OK']]]]],
+            ], 200),
+        ]);
+
+        for ($i = 0; $i < 15; $i++) {
+            $this->actingAs($superAdmin)
+                ->postJson('/dashboard/ai-assistant', ['question' => "Ping {$i}"])
+                ->assertOk();
+        }
+
+        $this->actingAs($superAdmin)
+            ->postJson('/dashboard/ai-assistant', ['question' => 'Ping overflow'])
+            ->assertTooManyRequests();
+    }
 }

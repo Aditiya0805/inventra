@@ -1,8 +1,14 @@
+Options -Indexes
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Blokir akses langsung ke file sensitif dan folder internal Laravel jika DocumentRoot berada di root proyek
-    RewriteRule ^(\.env|\.git|composer\.(json|lock)|package(-lock)?\.json|artisan|phpunit\.xml|vite\.config\.js) - [F,L,NC]
+    # Izinkan validasi SSL Let's Encrypt (.well-known), blokir seluruh dotfile & file sensitif lain (.env, .git, .htaccess, dll.)
+    RewriteCond %{REQUEST_URI} !^/\.well-known(/|$) [NC]
+    RewriteRule ^\. - [F,L]
+
+    # Blokir akses langsung ke dokumen, konfigurasi, backup, maupun folder internal Laravel
+    RewriteRule ^(composer\.(json|lock)|package(-lock)?\.json|artisan|phpunit\.xml|vite\.config\.js|.*\.(md|pdf|sql|bak|log))$ - [F,L,NC]
     RewriteRule ^(app|bootstrap|config|database|node_modules|resources|routes|storage|tests|vendor)(/|$) - [F,L,NC]
 
     # Teruskan seluruh permintaan ke folder public/

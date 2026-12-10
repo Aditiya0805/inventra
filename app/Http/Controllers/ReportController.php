@@ -10,6 +10,7 @@ use App\Models\DamageTicket;
 use App\Models\Loan;
 use App\Models\Room;
 use App\Models\RoomBooking;
+use App\Support\SpreadsheetSanitizer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -59,17 +60,18 @@ class ReportController extends Controller
                 fwrite($handle, "\xEF\xBB\xBF");
                 fputcsv($handle, $table['headers'], ';');
                 foreach ($table['rows'] as $row) {
-                    fputcsv($handle, $row, ';');
+                    fputcsv($handle, SpreadsheetSanitizer::sanitizeRow($row), ';');
                 }
                 fclose($handle);
             }, $filename.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
         }
 
+        $sanitizedRows = array_map([SpreadsheetSanitizer::class, 'sanitizeRow'], $table['rows']);
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle(ucfirst($filters['type']));
         $sheet->fromArray($table['headers'], null, 'A1');
-        $sheet->fromArray($table['rows'], null, 'A2');
+        $sheet->fromArray($sanitizedRows, null, 'A2');
         $sheet->getStyle('A1:'.$sheet->getHighestColumn().'1')->getFont()->setBold(true);
 
         return response()->streamDownload(function () use ($spreadsheet) {
@@ -81,12 +83,25 @@ class ReportController extends Controller
     {
         return [
             'type' => $request->string('type', 'inventaris')->toString(),
-            'from' => $request->filled('from') ? Carbon::parse($request->input('from'))->toDateString() : now()->startOfMonth()->toDateString(),
-            'to' => $request->filled('to') ? Carbon::parse($request->input('to'))->toDateString() : now()->endOfMonth()->toDateString(),
+            'from' => $this->safeDate($request->input('from'), now()->startOfMonth()->toDateString()),
+            'to' => $this->safeDate($request->input('to'), now()->endOfMonth()->toDateString()),
             'room_id' => $request->integer('room_id') ?: null,
             'category_id' => $request->integer('category_id') ?: null,
             'building_id' => $request->integer('building_id') ?: null,
         ];
+    }
+
+    private function safeDate(mixed $value, string $fallback): string
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return $fallback;
+        }
+
+        try {
+            return Carbon::parse($value)->toDateString();
+        } catch (\Throwable) {
+            return $fallback;
+        }
     }
 
     private function buildReport(array $filters): array

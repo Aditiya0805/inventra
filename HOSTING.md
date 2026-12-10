@@ -46,7 +46,9 @@ Proyek **Inventra** sudah disiapkan agar dapat dijalankan di **Shared Hosting / 
      APP_ENV=production
      APP_KEY=base64:...   # gunakan APP_KEY dari lokal atau generate baru
      APP_DEBUG=false
-     APP_URL=https://domainkamu.my.id
+     APP_URL=https://domainkamu.id
+     SESSION_SECURE_COOKIE=true
+     SESSION_HTTP_ONLY=true
 
      DB_CONNECTION=mysql
      DB_HOST=127.0.0.1
@@ -58,9 +60,11 @@ Proyek **Inventra** sudah disiapkan agar dapat dijalankan di **Shared Hosting / 
      GEMINI_API_KEY=isi_api_key_gemini_anda
      GEMINI_MODEL=gemini-3.5-flash-lite
      ```
-6. **Izin Folder (*Permissions*):**
+6. **Ganti Kata Sandi Akun Bawaan:**
+   - Setelah berhasil login sebagai Super Admin di domain produksi, segera ubah kata sandi seluruh akun bawaan di menu **Pengaturan → Pengguna** agar tidak menggunakan password default (`password`).
+7. **Izin Folder (*Permissions*):**
    - Pastikan folder `storage/` dan `bootstrap/cache/` memiliki izin `755` (atau `775`).
-7. **Jika Hosting Memiliki Terminal/SSH (Opsional):**
+8. **Jika Hosting Memiliki Terminal/SSH (Opsional):**
    ```sh
    php artisan storage:link
    php artisan optimize

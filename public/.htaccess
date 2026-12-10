@@ -5,6 +5,10 @@
 
     RewriteEngine On
 
+    # Blokir seluruh dotfile (.env, .htaccess, .git, dll.) kecuali .well-known untuk SSL Let's Encrypt
+    RewriteCond %{REQUEST_URI} !^/\.well-known(/|$) [NC]
+    RewriteRule ^\. - [F,L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

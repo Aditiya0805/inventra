@@ -29,15 +29,17 @@ Route::post('/login', [LoginController::class, 'store'])->name('login.store');
 
 Route::middleware('guest')->group(function () {
     Route::get('/forgot-password', [PasswordResetLinkController::class, 'create'])->name('password.request');
-    Route::post('/forgot-password', [PasswordResetLinkController::class, 'store'])->name('password.email');
+    Route::post('/forgot-password', [PasswordResetLinkController::class, 'store'])->name('password.email')->middleware('throttle:6,1');
     Route::get('/reset-password/{token}', [NewPasswordController::class, 'create'])->name('password.reset');
-    Route::post('/reset-password', [NewPasswordController::class, 'store'])->name('password.store');
+    Route::post('/reset-password', [NewPasswordController::class, 'store'])->name('password.store')->middleware('throttle:6,1');
 });
 
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
-    Route::post('/dashboard/ai-assistant', [AiAssistantController::class, 'ask'])->name('dashboard.ai-assistant');
+    Route::post('/dashboard/ai-assistant', [AiAssistantController::class, 'ask'])
+        ->name('dashboard.ai-assistant')
+        ->middleware('throttle:15,1');
 
     // Ruangan & pemesanan
     Route::get('/ruangan', [RoomController::class, 'index'])->name('rooms.index');
@@ -54,7 +56,7 @@ Route::middleware('auth')->group(function () {
     // Aset (kelola data oleh Admin Sarpras, update kondisi perbaikan oleh Admin Sarpras & Teknisi)
     Route::get('/aset', [AssetController::class, 'index'])->name('assets.index');
     Route::get('/aset/scan', [AssetController::class, 'scan'])->name('assets.scan');
-    Route::get('/aset/lookup', [AssetController::class, 'lookup'])->name('assets.lookup');
+    Route::get('/aset/lookup', [AssetController::class, 'lookup'])->name('assets.lookup')->middleware('throttle:60,1');
     Route::get('/aset/export', [AssetImportExportController::class, 'export'])->name('assets.export')->middleware('role:admin_sarpras');
     Route::get('/aset/template', [AssetImportExportController::class, 'template'])->name('assets.template')->middleware('role:admin_sarpras');
     Route::get('/aset/import', [AssetImportExportController::class, 'importForm'])->name('assets.import')->middleware('role:admin_sarpras');
@@ -83,9 +85,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/tiket', [DamageTicketController::class, 'index'])->name('tickets.index');
     Route::post('/tiket/analyze-photo', [DamageTicketController::class, 'analyzePhoto'])
         ->name('tickets.analyze-photo')
-        ->middleware('role:super_admin,admin_sarpras,guru,teknisi');
+        ->middleware(['role:super_admin,admin_sarpras,guru,teknisi', 'throttle:15,1']);
     Route::post('/tickets/analyze-photo', [DamageTicketController::class, 'analyzePhoto'])
-        ->middleware('role:super_admin,admin_sarpras,guru,teknisi');
+        ->middleware(['role:super_admin,admin_sarpras,guru,teknisi', 'throttle:15,1']);
     Route::post('/tiket', [DamageTicketController::class, 'store'])->name('tickets.store')->middleware('role:super_admin,admin_sarpras,guru,teknisi');
     Route::get('/tiket/{ticket}', [DamageTicketController::class, 'show'])->name('tickets.show');
     Route::put('/tiket/{ticket}', [DamageTicketController::class, 'update'])->name('tickets.update')->middleware('role:teknisi');

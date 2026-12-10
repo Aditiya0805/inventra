@@ -62,8 +62,9 @@ export default function Pagination({ paginator, className }) {
                                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
                                 !link.url && 'pointer-events-none opacity-40',
                             )}
-                            dangerouslySetInnerHTML={{ __html: link.label }}
-                        />
+                        >
+                            {String(link.label).replace(/&laquo;|&raquo;/g, '').trim()}
+                        </Link>
                     );
                 })}
             </div>

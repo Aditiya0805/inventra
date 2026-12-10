@@ -7,6 +7,7 @@ use App\Models\AssetCategory;
 use App\Models\Building;
 use App\Models\Room;
 use App\Support\AuditLogger;
+use App\Support\SpreadsheetSanitizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -94,7 +95,7 @@ class AssetImportExportController extends Controller
         $rows = [];
         foreach ($query->cursor() as $asset) {
             $qty = $asset->quantitySummary();
-            $rows[] = [
+            $rows[] = SpreadsheetSanitizer::sanitizeRow([
                 $asset->code,
                 $asset->name,
                 $asset->category?->name,
@@ -115,7 +116,7 @@ class AssetImportExportController extends Controller
                 $asset->notes,
                 $asset->is_consumable ? 'Ya' : 'Tidak',
                 $asset->min_stock,
-            ];
+            ]);
         }
 
         AuditLogger::log('export', 'aset', null, 'Mengekspor '.count($rows).' data aset ke '.strtoupper($format));
