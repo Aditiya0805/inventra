@@ -46,7 +46,7 @@ Proyek **Inventra** sudah disiapkan agar dapat dijalankan di **Shared Hosting / 
      APP_ENV=production
      APP_KEY=base64:...   # gunakan APP_KEY dari lokal atau generate baru
      APP_DEBUG=false
-     APP_URL=https://domainkamu.id
+     APP_URL=https://domainkamu.my.id
 
      DB_CONNECTION=mysql
      DB_HOST=127.0.0.1
