@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Camera, CameraOff, CheckCircle2, QrCode, Search, Smartphone } from 'lucide-react';
+import { Camera, CameraOff, CheckCircle2, ImagePlus, QrCode, Search, Smartphone } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import AppLayout from '../../Components/AppLayout';
 import Badge from '../../Components/Badge';
@@ -15,7 +15,10 @@ export default function AssetScan({ recent }) {
     const [matches, setMatches] = useState([]);
     const [loading, setLoading] = useState(false);
     const [lastCode, setLastCode] = useState(null);
+    const [cameras, setCameras] = useState([]);
+    const [selectedCameraId, setSelectedCameraId] = useState('');
     const scannerRef = useRef(null);
+    const handlingScanRef = useRef(false);
 
     const lookup = async (code, redirect = false) => {
         if (!code) return;
@@ -39,28 +42,93 @@ export default function AssetScan({ recent }) {
         }
     };
 
-    const startScan = async () => {
+    const startScan = async (preferredCameraId = null) => {
+        setError(null);
+        setMatches([]);
+        handlingScanRef.current = false;
+
+        try {
+            const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
+
+            if (scannerRef.current) {
+                await scannerRef.current.stop().catch(() => {});
+                scannerRef.current = null;
+            }
+
+            let targetCamera = preferredCameraId || selectedCameraId || null;
+            try {
+                const available = await Html5Qrcode.getCameras();
+                setCameras(available);
+                if (!targetCamera && available.length > 0) {
+                    const rear = available.find((cam) => /back|rear|environment/i.test(cam.label ?? ''));
+                    targetCamera = rear ? rear.id : available[0].id;
+                    setSelectedCameraId(targetCamera);
+                }
+            } catch {
+                // Browser mungkin belum memberi daftar kamera sebelum izin kamera diberikan
+            }
+
+            const scanner = new Html5Qrcode('qr-reader', {
+                formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+                experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+                verbose: false,
+            });
+            scannerRef.current = scanner;
+
+            const config = {
+                fps: 12,
+                disableFlip: false,
+                qrbox: (viewfinderWidth, viewfinderHeight) => {
+                    const size = Math.max(160, Math.min(260, Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * 0.72)));
+                    return { width: size, height: size };
+                },
+            };
+
+            const onDecoded = (decoded) => {
+                if (handlingScanRef.current) return;
+                handlingScanRef.current = true;
+                scanner.stop().catch(() => {});
+                scannerRef.current = null;
+                setScanning(false);
+                lookup(decoded, true);
+            };
+
+            const cameraConstraint = targetCamera ? targetCamera : { facingMode: 'environment' };
+            try {
+                await scanner.start(cameraConstraint, config, onDecoded, () => {});
+            } catch {
+                // Fallback ke kamera depan / default jika facingMode: environment ditolak perangkat (misal laptop)
+                await scanner.start({ facingMode: 'user' }, config, onDecoded, () => {});
+            }
+
+            setScanning(true);
+        } catch {
+            setScanning(false);
+            setError('Kamera tidak dapat diakses. Berikan izin kamera di browser atau gunakan “Scan dari Gambar” / pencarian manual.');
+        }
+    };
+
+    const handleScanFile = async (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+
         setError(null);
         setMatches([]);
         try {
-            const { Html5Qrcode } = await import('html5-qrcode');
-            const scanner = new Html5Qrcode('qr-reader');
-            scannerRef.current = scanner;
-            await scanner.start(
-                { facingMode: 'environment' },
-                { fps: 10, qrbox: { width: 240, height: 240 } },
-                (decoded) => {
-                    scanner.stop().catch(() => {});
-                    scannerRef.current = null;
-                    setScanning(false);
-                    lookup(decoded, true);
-                },
-                () => {},
-            );
-            setScanning(true);
-        } catch (err) {
-            setScanning(false);
-            setError('Kamera tidak dapat diakses. Berikan izin kamera atau gunakan pencarian manual di bawah.');
+            if (scanning) {
+                await stopScan();
+            }
+            const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
+            const scanner = new Html5Qrcode('qr-reader-file', {
+                formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+                experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+                verbose: false,
+            });
+            const decoded = await scanner.scanFile(file, false);
+            await lookup(decoded, true);
+        } catch {
+            setError('QR code tidak terdeteksi pada gambar. Pastikan gambar jelas, tidak terpotong, dan memiliki ruang putih di sekeliling QR.');
         }
     };
 
@@ -100,19 +168,48 @@ export default function AssetScan({ recent }) {
                     <Card className="overflow-hidden">
                         <CardHeader
                             title="Kamera pemindai"
-                            description="Arahkan kamera ke label QR aset"
+                            description="Arahkan kamera ke label QR aset atau ruangan"
                             icon={Camera}
-                            action={scanning ? (
-                                <button type="button" onClick={stopScan} className={buttonClass('danger', 'sm')}>
-                                    <CameraOff className="size-3.5" /> Hentikan
-                                </button>
-                            ) : (
-                                <button type="button" onClick={startScan} className={buttonClass('primary', 'sm')}>
-                                    <Camera className="size-3.5" /> Mulai Scan
-                                </button>
-                            )}
+                            action={
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <label className={buttonClass('secondary', 'sm', 'cursor-pointer')}>
+                                        <ImagePlus className="size-3.5" /> Scan dari Gambar
+                                        <input type="file" accept="image/*" className="sr-only" onChange={handleScanFile} />
+                                    </label>
+                                    {scanning ? (
+                                        <button type="button" onClick={stopScan} className={buttonClass('danger', 'sm')}>
+                                            <CameraOff className="size-3.5" /> Hentikan
+                                        </button>
+                                    ) : (
+                                        <button type="button" onClick={() => startScan()} className={buttonClass('primary', 'sm')}>
+                                            <Camera className="size-3.5" /> Mulai Scan
+                                        </button>
+                                    )}
+                                </div>
+                            }
                         />
                         <div className="p-5">
+                            <div id="qr-reader-file" className="hidden" />
+                            {cameras.length > 1 && (
+                                <div className="mb-3 flex items-center gap-2">
+                                    <label className="text-xs font-medium text-slate-600">Pilih kamera:</label>
+                                    <select
+                                        value={selectedCameraId}
+                                        onChange={(event) => {
+                                            const nextId = event.target.value;
+                                            setSelectedCameraId(nextId);
+                                            if (scanning) startScan(nextId);
+                                        }}
+                                        className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-brand-400 focus:outline-none"
+                                    >
+                                        {cameras.map((cam, index) => (
+                                            <option key={cam.id} value={cam.id}>
+                                                {cam.label || `Kamera ${index + 1}`}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
                             <div className={cn('relative overflow-hidden rounded-2xl border-2 border-dashed bg-slate-900/95', scanning ? 'border-brand-400' : 'border-slate-200')}>
                                 <div id="qr-reader" className="mx-auto w-full max-w-md [&_video]:rounded-xl" />
                                 {!scanning && (

@@ -686,4 +686,44 @@ class InventraTest extends TestCase
                 'model' => 'gemini-3.5-flash-lite',
             ]);
     }
+
+    public function test_qr_endpoints_and_lookup_resolve_asset_and_room_urls(): void
+    {
+        $guru = User::where('email', 'guru@inventra.sch.id')->firstOrFail();
+        $asset = Asset::firstOrFail();
+        $room = Room::firstOrFail();
+
+        $this->actingAs($guru)
+            ->get("/aset/{$asset->id}/qr")
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/svg+xml');
+
+        $this->actingAs($guru)
+            ->get("/ruangan/{$room->id}/qr")
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/svg+xml');
+
+        // Lookup by asset code
+        $this->actingAs($guru)
+            ->getJson('/aset/lookup?code='.urlencode($asset->code))
+            ->assertOk()
+            ->assertJsonPath('matches.0.id', $asset->id)
+            ->assertJsonPath('matches.0.url', route('assets.show', $asset));
+
+        // Lookup by full QR URL of asset
+        $this->actingAs($guru)
+            ->getJson('/aset/lookup?code='.urlencode(route('assets.show', $asset)))
+            ->assertOk()
+            ->assertJsonCount(1, 'matches')
+            ->assertJsonPath('matches.0.id', $asset->id)
+            ->assertJsonPath('matches.0.url', route('assets.show', $asset));
+
+        // Lookup by full QR URL of room
+        $this->actingAs($guru)
+            ->getJson('/aset/lookup?code='.urlencode(route('rooms.show', $room)))
+            ->assertOk()
+            ->assertJsonCount(1, 'matches')
+            ->assertJsonPath('matches.0.id', $room->id)
+            ->assertJsonPath('matches.0.url', route('rooms.show', $room));
+    }
 }

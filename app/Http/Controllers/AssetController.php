@@ -333,7 +333,7 @@ class AssetController extends Controller
             data: route('assets.show', $asset),
             encoding: new Encoding('UTF-8'),
             size: 320,
-            margin: 0,
+            margin: 12,
         );
 
         $result = $builder->build();
@@ -375,23 +375,58 @@ class AssetController extends Controller
             return response()->json(['matches' => []]);
         }
 
+        // Tangani hasil scan QR yang berisi URL lengkap (/aset/{id} atau /ruangan/{id})
+        $path = parse_url($term, PHP_URL_PATH) ?: $term;
+
+        if (preg_match('#/aset/(\d+)$#', $path, $m)) {
+            $asset = Asset::with(['room:id,name', 'category:id,name'])->find((int) $m[1]);
+
+            return response()->json([
+                'matches' => $asset ? [$this->formatLookupAsset($asset)] : [],
+            ]);
+        }
+
+        if (preg_match('#/ruangan/(\d+)$#', $path, $m)) {
+            $room = Room::with('building:id,name')->find((int) $m[1]);
+
+            return response()->json([
+                'matches' => $room ? [[
+                    'id' => $room->id,
+                    'code' => $room->code,
+                    'name' => $room->name,
+                    'category' => 'Ruangan',
+                    'room' => $room->building?->name,
+                    'status' => Room::STATUSES[$room->status] ?? $room->status,
+                    'url' => route('rooms.show', $room),
+                ]] : [],
+            ]);
+        }
+
         $matches = Asset::with(['room:id,name', 'category:id,name'])
-            ->where('code', $term)
-            ->orWhere('code', 'like', "%{$term}%")
-            ->orWhere('name', 'like', "%{$term}%")
+            ->where(function ($query) use ($term) {
+                $query->where('code', $term)
+                    ->orWhere('code', 'like', "%{$term}%")
+                    ->orWhere('name', 'like', "%{$term}%")
+                    ->orWhere('serial_number', $term);
+            })
             ->limit(8)
             ->get()
-            ->map(fn (Asset $asset) => [
-                'id' => $asset->id,
-                'code' => $asset->code,
-                'name' => $asset->name,
-                'category' => $asset->category?->name,
-                'room' => $asset->room?->name,
-                'status' => $asset->statusLabel(),
-                'url' => route('assets.show', $asset),
-            ]);
+            ->map(fn (Asset $asset) => $this->formatLookupAsset($asset));
 
         return response()->json(['matches' => $matches]);
+    }
+
+    private function formatLookupAsset(Asset $asset): array
+    {
+        return [
+            'id' => $asset->id,
+            'code' => $asset->code,
+            'name' => $asset->name,
+            'category' => $asset->category?->name,
+            'room' => $asset->room?->name,
+            'status' => $asset->statusLabel(),
+            'url' => route('assets.show', $asset),
+        ];
     }
 
     private function validated(Request $request, ?Asset $asset = null): array

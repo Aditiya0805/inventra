@@ -211,7 +211,7 @@ class RoomController extends Controller
             data: route('rooms.show', $room),
             encoding: new \Endroid\QrCode\Encoding\Encoding('UTF-8'),
             size: 320,
-            margin: 0,
+            margin: 12,
         );
 
         $result = $builder->build();
