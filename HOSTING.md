@@ -1,4 +1,4 @@
-# Panduan Deploy Inventra ke Shared Hosting (Domain `.id` Tanpa VPS)
+# Panduan Deploy Inventra ke Shared Hosting (Domain `.my.id` Tanpa VPS)
 
 Proyek **Inventra** sudah disiapkan agar dapat dijalankan di **Shared Hosting / Cloud Hosting (cPanel / CyberPanel / LiteSpeed / Apache)** tanpa VPS:
 - Root [`.htaccess`](.htaccess) meneruskan permintaan ke `public/` dan memblokir akses ke `.env`, `vendor/`, `storage/`, dan file internal Laravel jika *Document Root* mengarah ke `public_html/`.
@@ -31,7 +31,7 @@ Proyek **Inventra** sudah disiapkan agar dapat dijalankan di **Shared Hosting / 
    - Masuk ke **Select PHP Version** / **MultiPHP Manager** → pilih **PHP 8.3** atau **8.4**.
    - Pastikan ekstensi berikut aktif: `curl`, `fileinfo`, `gd` (atau `imagick`), `mbstring`, `openssl`, `pdo_mysql`, `tokenizer`, `xml`, `zip`.
 2. **Aktifkan SSL / HTTPS:**
-   - Masuk ke **SSL/TLS Status** / **Let's Encrypt** dan aktifkan sertifikat SSL untuk domain `.id` Anda.
+   - Masuk ke **SSL/TLS Status** / **Let's Encrypt** dan aktifkan sertifikat SSL untuk domain `.my.id` Anda (`https://domainkamu.my.id`).
    - **Wajib untuk Scan QR:** Kamera browser hanya aktif pada URL `https://`.
 3. **Buat Database MySQL & Import Data:**
    - Buat database + user MySQL baru lewat **MySQL Databases** (berikan *All Privileges*).
@@ -46,7 +46,8 @@ Proyek **Inventra** sudah disiapkan agar dapat dijalankan di **Shared Hosting / 
      APP_ENV=production
      APP_KEY=base64:...   # gunakan APP_KEY dari lokal atau generate baru
      APP_DEBUG=false
-     APP_URL=https://domainkamu.id
+     APP_URL=https://domainkamu.my.id
+     ASSET_URL=https://domainkamu.my.id
      SESSION_SECURE_COOKIE=true
      SESSION_HTTP_ONLY=true
 
@@ -75,6 +76,6 @@ Proyek **Inventra** sudah disiapkan agar dapat dijalankan di **Shared Hosting / 
 
 ## 3. Verifikasi Setelah Online
 
-1. Buka `https://domainkamu.id` → pastikan halaman tampil dengan CSS/JS lengkap.
+1. Buka `https://domainkamu.my.id` → pastikan halaman tampil dengan CSS/JS lengkap.
 2. Login dan uji **Scan QR Aset** → pastikan izin kamera muncul (tanda HTTPS aktif).
 3. Uji **Tiket Kerusakan** (upload foto untuk analisis Gemini Vision) dan **Inventra AI Assistant** di Dashboard.
