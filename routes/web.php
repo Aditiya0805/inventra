@@ -133,3 +133,20 @@ Route::middleware('auth')->group(function () {
         Route::delete('/pengaturan/pengguna/{user}', [UserController::class, 'destroy'])->name('users.destroy');
     });
 });
+
+// Fallback penyajian file storage publik untuk Shared Hosting tanpa symlink `public/storage`
+Route::get('/storage/{path}', function (string $path) {
+    $cleanPath = ltrim($path, '/');
+    if ($cleanPath === '' || str_contains($cleanPath, '..')) {
+        abort(404);
+    }
+
+    $disk = \Illuminate\Support\Facades\Storage::disk('public');
+    if (! $disk->exists($cleanPath)) {
+        abort(404);
+    }
+
+    return response()->file($disk->path($cleanPath), [
+        'Cache-Control' => 'public, max-age=86400',
+    ]);
+})->where('path', '.*')->name('storage.fallback');

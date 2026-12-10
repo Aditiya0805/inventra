@@ -726,4 +726,19 @@ class InventraTest extends TestCase
             ->assertJsonPath('matches.0.id', $room->id)
             ->assertJsonPath('matches.0.url', route('rooms.show', $room));
     }
+
+    public function test_public_storage_fallback_route_serves_files_and_blocks_traversal(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('tickets/contoh-bukti.txt', 'bukti-kerusakan');
+
+        $this->get('/storage/tickets/contoh-bukti.txt')
+            ->assertOk();
+
+        $this->get('/storage/tickets/tidak-ada.txt')
+            ->assertNotFound();
+
+        $this->get('/storage/../../.env')
+            ->assertNotFound();
+    }
 }
