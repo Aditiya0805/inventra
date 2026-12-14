@@ -239,9 +239,12 @@ class RoomController extends Controller
             return back()->with('error', 'Ruangan masih memiliki aset. Pindahkan aset terlebih dahulu sebelum menghapus ruangan.');
         }
 
+        Asset::onlyTrashed()->where('room_id', $room->id)->update(['room_id' => null]);
+
         $name = $room->name;
+        $id = $room->id;
         $room->delete();
-        AuditLogger::log('deleted', 'ruangan', $room->id, "Menghapus ruangan {$name}");
+        AuditLogger::log('deleted', 'ruangan', $id, "Menghapus ruangan {$name}");
 
         return redirect()->route('rooms.index')->with('success', 'Ruangan berhasil dihapus.');
     }

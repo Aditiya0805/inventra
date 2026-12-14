@@ -96,7 +96,7 @@ export default function AppLayout({ title, subtitle, children, actions }) {
         if (flash?.success) setToast({ type: 'success', message: flash.success });
         else if (flash?.error) setToast({ type: 'error', message: flash.error });
         else setToast(null);
-    }, [flash?.success, flash?.error]);
+    }, [flash]);
 
     useEffect(() => {
         if (!toast) return;

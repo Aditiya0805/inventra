@@ -101,6 +101,9 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
     const categoryForm = useForm({ ...EMPTY_CATEGORY });
     const [categoryModal, setCategoryModal] = useState({ open: false, category: null });
 
+    const categoryDeleteForm = useForm({ mode: 'reassign', target_category_id: '' });
+    const [categoryDeleteModal, setCategoryDeleteModal] = useState({ open: false, category: null });
+
     const saveProfile = (event) => {
         event?.preventDefault();
         profileForm.put('/pengaturan/profil', { preserveScroll: true });
@@ -211,6 +214,37 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
             run: () => {
                 router.delete(url, { preserveScroll: true, onFinish: () => setConfirm(null) });
             },
+        });
+    };
+
+    const requestDeleteCategory = (category) => {
+        if ((category.assets_count ?? 0) === 0) {
+            askDelete({
+                title: 'Hapus kategori?',
+                description: `Kategori ${category.name} akan dihapus permanen dari database.`,
+                url: `/pengaturan/kategori/${category.id}`,
+            });
+            return;
+        }
+
+        const otherCategories = categories.filter((item) => item.id !== category.id);
+        const fallbackTarget = otherCategories.find((item) => item.slug === 'lainnya') ?? otherCategories[0];
+
+        categoryDeleteForm.clearErrors();
+        categoryDeleteForm.setData({
+            mode: otherCategories.length > 0 ? 'reassign' : 'delete_assets',
+            target_category_id: fallbackTarget ? String(fallbackTarget.id) : '',
+        });
+        setCategoryDeleteModal({ open: true, category });
+    };
+
+    const submitDeleteCategory = (event) => {
+        event?.preventDefault();
+        if (!categoryDeleteModal.category) return;
+
+        categoryDeleteForm.delete(`/pengaturan/kategori/${categoryDeleteModal.category.id}`, {
+            preserveScroll: true,
+            onSuccess: () => setCategoryDeleteModal({ open: false, category: null }),
         });
     };
 
@@ -640,11 +674,7 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        onClick={() => askDelete({
-                                                            title: 'Hapus kategori?',
-                                                            description: `${category.name} akan dihapus. Kategori yang masih digunakan aset tidak dapat dihapus.`,
-                                                            url: `/pengaturan/kategori/${category.id}`,
-                                                        })}
+                                                        onClick={() => requestDeleteCategory(category)}
                                                         className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                                         title="Hapus kategori"
                                                     >
@@ -782,6 +812,94 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                         Kategori <span className="font-semibold">massal</span> mendukung jumlah stok, sedangkan <span className="font-semibold">per unit</span> mencatat setiap aset secara individual dengan kode unik.
                     </p>
                 </form>
+            </Modal>
+
+            {/* Modal hapus kategori dengan opsi pemindahan atau hapus aset */}
+            <Modal
+                open={categoryDeleteModal.open}
+                onClose={() => setCategoryDeleteModal({ open: false, category: null })}
+                title={categoryDeleteModal.category ? `Hapus kategori: ${categoryDeleteModal.category.name}` : 'Hapus kategori'}
+                description={`Kategori ini masih menaungi ${formatNumber(categoryDeleteModal.category?.assets_count ?? 0)} aset. Pilih tindakan terhadap aset terkait sebelum kategori dihapus.`}
+                icon={Trash2}
+                footer={
+                    <>
+                        <Button variant="ghost" size="sm" onClick={() => setCategoryDeleteModal({ open: false, category: null })}>
+                            Batal
+                        </Button>
+                        <Button variant="danger" size="sm" onClick={submitDeleteCategory} loading={categoryDeleteForm.processing}>
+                            Hapus kategori
+                        </Button>
+                    </>
+                }
+            >
+                {categoryDeleteModal.category && (() => {
+                    const otherCategories = categories.filter((item) => item.id !== categoryDeleteModal.category.id);
+
+                    return (
+                        <form onSubmit={submitDeleteCategory} className="space-y-3">
+                            {otherCategories.length > 0 && (
+                                <label className="block cursor-pointer rounded-xl border border-slate-200 p-3.5 transition has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50/40">
+                                    <div className="flex items-start gap-2.5">
+                                        <input
+                                            type="radio"
+                                            name="delete_category_mode"
+                                            value="reassign"
+                                            checked={categoryDeleteForm.data.mode === 'reassign'}
+                                            onChange={() => categoryDeleteForm.setData('mode', 'reassign')}
+                                            className="mt-0.5 size-4 border-slate-300 text-brand-700 focus:ring-brand-500"
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                            <p className="text-xs font-semibold text-slate-800">
+                                                Pindahkan {formatNumber(categoryDeleteModal.category.assets_count)} aset ke kategori lain, lalu hapus kategori
+                                            </p>
+                                            <p className="mt-0.5 text-[11px] text-slate-500">
+                                                Data aset, stok, dan riwayat tetap dipertahankan di bawah kategori tujuan.
+                                            </p>
+                                            {categoryDeleteForm.data.mode === 'reassign' && (
+                                                <div className="mt-2.5">
+                                                    <Select
+                                                        label="Kategori tujuan"
+                                                        required
+                                                        value={categoryDeleteForm.data.target_category_id}
+                                                        onChange={(event) => categoryDeleteForm.setData('target_category_id', event.target.value)}
+                                                        error={categoryDeleteForm.errors.target_category_id}
+                                                    >
+                                                        {otherCategories.map((item) => (
+                                                            <option key={item.id} value={item.id}>
+                                                                {item.name} ({trackingTypes[item.tracking_type] ?? item.tracking_type})
+                                                            </option>
+                                                        ))}
+                                                    </Select>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </label>
+                            )}
+
+                            <label className="block cursor-pointer rounded-xl border border-slate-200 p-3.5 transition has-[:checked]:border-rose-500 has-[:checked]:bg-rose-50/40">
+                                <div className="flex items-start gap-2.5">
+                                    <input
+                                        type="radio"
+                                        name="delete_category_mode"
+                                        value="delete_assets"
+                                        checked={categoryDeleteForm.data.mode === 'delete_assets'}
+                                        onChange={() => categoryDeleteForm.setData('mode', 'delete_assets')}
+                                        className="mt-0.5 size-4 border-slate-300 text-rose-600 focus:ring-rose-500"
+                                    />
+                                    <div>
+                                        <p className="text-xs font-semibold text-rose-700">
+                                            Hapus kategori beserta {formatNumber(categoryDeleteModal.category.assets_count)} aset di dalamnya
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-slate-500">
+                                            Kategori dan seluruh aset di dalamnya akan dihapus permanen dari database (tidak berlaku jika masih ada peminjaman aktif).
+                                        </p>
+                                    </div>
+                                </div>
+                            </label>
+                        </form>
+                    );
+                })()}
             </Modal>
 
             <ConfirmDialog

@@ -91,9 +91,21 @@ class UserController extends Controller
             return back()->with('error', 'Anda tidak dapat menghapus akun sendiri.');
         }
 
+        if ($user->isSuperAdmin()) {
+            $otherAdmins = User::where('role', 'super_admin')->where('id', '!=', $user->id)->where('is_active', true)->count();
+            if ($otherAdmins === 0) {
+                return back()->with('error', 'Tidak dapat menghapus Super Admin aktif terakhir.');
+            }
+        }
+
+        if ($user->loans()->exists() || $user->reportedTickets()->exists()) {
+            return back()->with('error', 'Pengguna tidak dapat dihapus karena memiliki riwayat peminjaman atau tiket kerusakan. Nonaktifkan akun sebagai gantinya.');
+        }
+
         $name = $user->name;
+        $id = $user->id;
         $user->delete();
-        AuditLogger::log('deleted', 'pengguna', $user->id, "Menghapus pengguna {$name}");
+        AuditLogger::log('deleted', 'pengguna', $id, "Menghapus pengguna {$name}");
 
         return back()->with('success', 'Pengguna berhasil dihapus.');
     }

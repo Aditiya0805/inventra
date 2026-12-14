@@ -3,7 +3,7 @@ import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { useState } from 'react';
 import AuthLayout from '../../Components/AuthLayout';
 
-export default function Login() {
+export default function Login({ stats }) {
     const { flash } = usePage().props;
     const [showPassword, setShowPassword] = useState(false);
     const { data, setData, post, processing, errors, reset } = useForm({
@@ -18,7 +18,7 @@ export default function Login() {
     };
 
     return (
-        <AuthLayout title="Masuk ke Sistem" description="Masukkan email sekolah dan kata sandi Anda untuk mengakses dashboard.">
+        <AuthLayout title="Masuk ke Sistem" description="Masukkan email sekolah dan kata sandi Anda untuk mengakses dashboard." stats={stats}>
             <Head title="Masuk" />
 
             {flash?.success && (

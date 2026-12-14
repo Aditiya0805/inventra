@@ -11,9 +11,7 @@ class Setting extends Model
 
     public static function get(string $key, mixed $default = null): mixed
     {
-        $settings = Cache::rememberForever('inventra.settings', function () {
-            return static::query()->pluck('value', 'key')->all();
-        });
+        $settings = static::allSettings();
 
         return $settings[$key] ?? $default;
     }
@@ -26,8 +24,6 @@ class Setting extends Model
 
     public static function allSettings(): array
     {
-        return Cache::rememberForever('inventra.settings', function () {
-            return static::query()->pluck('value', 'key')->all();
-        });
+        return static::query()->pluck('value', 'key')->all();
     }
 }

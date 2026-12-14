@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\Asset;
+use App\Models\AssetStock;
+use App\Models\Room;
 use App\Models\User;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
@@ -24,8 +27,21 @@ class LoginController extends Controller
             $request->session()->regenerateToken();
         }
 
+        $seatsCount = (int) AssetStock::query()
+            ->join('assets', 'assets.id', '=', 'asset_stocks.asset_id')
+            ->join('asset_categories', 'asset_categories.id', '=', 'assets.category_id')
+            ->where('asset_categories.slug', 'kursi')
+            ->whereNull('assets.deleted_at')
+            ->selectRaw('COALESCE(SUM(qty_in_use + qty_available + qty_damaged + qty_repair + qty_lost), 0) as total')
+            ->value('total');
+
         return Inertia::render('Auth/Login', [
             'status' => session('status'),
+            'stats' => [
+                'rooms' => Room::count(),
+                'seats' => $seatsCount,
+                'assets' => Asset::count(),
+            ],
         ]);
     }
 

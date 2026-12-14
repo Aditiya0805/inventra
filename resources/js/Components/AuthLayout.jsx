@@ -1,8 +1,12 @@
 import { Link, usePage } from '@inertiajs/react';
 import { ArrowLeft, CheckCircle2, ShieldCheck, Sparkles } from 'lucide-react';
 
-export default function AuthLayout({ children, title, description }) {
+export default function AuthLayout({ children, title, description, stats = null }) {
     const { settings } = usePage().props;
+    const roomsValue = stats?.rooms !== undefined ? String(stats.rooms) : '—';
+    const primaryAssetMetric = stats?.seats > 0
+        ? [`${stats.seats}`, 'Unit kursi terdata']
+        : [stats?.assets !== undefined ? String(stats.assets) : '—', 'Aset terdata'];
 
     return (
         <div className="flex min-h-screen bg-white">
@@ -34,8 +38,8 @@ export default function AuthLayout({ children, title, description }) {
 
                         <div className="mt-10 grid grid-cols-3 gap-4">
                             {[
-                                ['14', 'Ruangan terpantau'],
-                                ['600+', 'Unit kursi'],
+                                [roomsValue, 'Ruangan terpantau'],
+                                primaryAssetMetric,
                                 ['100%', 'Riwayat tercatat'],
                             ].map(([value, label]) => (
                                 <div key={label} className="rounded-2xl border border-white/10 bg-white/5 p-3.5">

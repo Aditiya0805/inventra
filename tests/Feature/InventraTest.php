@@ -813,4 +813,89 @@ class InventraTest extends TestCase
             ->postJson('/dashboard/ai-assistant', ['question' => 'Ping overflow'])
             ->assertTooManyRequests();
     }
+
+    public function test_category_with_assets_like_kertas_hvs_can_be_deleted_safely_and_crud_reflects_live_db(): void
+    {
+        $superAdmin = User::where('email', 'admin@inventra.sch.id')->firstOrFail();
+        $sarpras = User::where('email', 'sarpras@inventra.sch.id')->firstOrFail();
+        $guru = User::where('email', 'guru@inventra.sch.id')->firstOrFail();
+
+        $kertas = AssetCategory::where('name', 'like', '%Kertas HVS%')->firstOrFail();
+        $fallbackCat = AssetCategory::where('id', '!=', $kertas->id)->firstOrFail();
+        $kertasAssetCount = Asset::withTrashed()->where('category_id', $kertas->id)->count();
+        $this->assertGreaterThan(0, $kertasAssetCount);
+
+        // Tanpa mode saat aset aktif masih ada -> flash error aman (bukan crash SQL)
+        $this->actingAs($superAdmin)
+            ->delete("/pengaturan/kategori/{$kertas->id}")
+            ->assertRedirect()
+            ->assertSessionHas('error');
+        $this->assertDatabaseHas('asset_categories', ['id' => $kertas->id]);
+
+        // Hapus Kertas HVS dengan memindahkan aset ke kategori tujuan
+        $this->actingAs($superAdmin)
+            ->delete("/pengaturan/kategori/{$kertas->id}", [
+                'mode' => 'reassign',
+                'target_category_id' => $fallbackCat->id,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertDatabaseMissing('asset_categories', ['id' => $kertas->id]);
+
+        // Buat kategori sementara dengan 1 aset aktif dan 1 aset soft-deleted lalu hapus kategori beserta asetnya
+        $tempCat = AssetCategory::create([
+            'name' => 'Kategori Sementara Uji',
+            'slug' => 'kategori-sementara-uji',
+            'group' => 'consumable',
+            'tracking_type' => 'individual',
+            'min_stock' => 0,
+        ]);
+        $room = Room::firstOrFail();
+        $activeAsset = Asset::create([
+            'code' => 'TMP-0001',
+            'name' => 'Barang Uji Aktif',
+            'category_id' => $tempCat->id,
+            'room_id' => $room->id,
+            'status' => 'tersedia',
+        ]);
+        $trashedAsset = Asset::create([
+            'code' => 'TMP-0002',
+            'name' => 'Barang Uji Soft Delete',
+            'category_id' => $tempCat->id,
+            'room_id' => $room->id,
+            'status' => 'dihapuskan',
+        ]);
+        $trashedAsset->delete();
+
+        $this->actingAs($superAdmin)
+            ->delete("/pengaturan/kategori/{$tempCat->id}", ['mode' => 'delete_assets'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('asset_categories', ['id' => $tempCat->id]);
+        $this->assertDatabaseMissing('assets', ['id' => $activeAsset->id]);
+        $this->assertDatabaseMissing('assets', ['id' => $trashedAsset->id]);
+
+        // User dengan tiket/peminjaman tidak menimbulkan SQL error 500 saat dihapus
+        DamageTicket::create([
+            'code' => 'TKT-SAFE-001',
+            'room_id' => $room->id,
+            'reporter_id' => $guru->id,
+            'title' => 'Uji relasi FK hapus user',
+            'description' => 'Memastikan user dengan tiket tidak error FK 500.',
+            'urgency' => 'rendah',
+            'status' => 'dilaporkan',
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->delete("/pengaturan/pengguna/{$guru->id}")
+            ->assertRedirect()
+            ->assertSessionHas('error');
+        $this->assertDatabaseHas('users', ['id' => $guru->id]);
+
+        // Setting::put langsung terbaca dari DB tanpa cache usang
+        \App\Models\Setting::put('academic_year', '2027/2028', 'sekolah');
+        $this->assertSame('2027/2028', \App\Models\Setting::get('academic_year'));
+        $this->assertSame('2027/2028', $sarpras ? \App\Models\Setting::get('academic_year') : null);
+    }
 }
