@@ -533,7 +533,7 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                     />
                     {!canManageMaster && (
                         <p className="border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-[10px] text-slate-500">
-                            Mode lihat saja: Hanya Admin Sarpras yang dapat menambah, mengubah, atau menghapus data gedung.
+                            Mode lihat saja: Hanya Super Admin atau Admin Sarpras yang dapat menambah, mengubah, atau menghapus data gedung.
                         </p>
                     )}
                     <div className="overflow-x-auto">
@@ -602,7 +602,7 @@ export default function SettingsIndex({ tab, settings, users, buildings, categor
                     />
                     {!canManageMaster && (
                         <p className="border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-[10px] text-slate-500">
-                            Mode lihat saja: Hanya Admin Sarpras yang dapat menambah, mengubah, atau menghapus kategori aset.
+                            Mode lihat saja: Hanya Super Admin atau Admin Sarpras yang dapat menambah, mengubah, atau menghapus kategori aset.
                         </p>
                     )}
                     <div className="overflow-x-auto">

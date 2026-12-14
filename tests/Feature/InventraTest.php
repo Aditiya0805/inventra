@@ -71,13 +71,28 @@ class InventraTest extends TestCase
         $this->actingAs($sarpras)->get('/pengaturan')->assertOk();
         $this->actingAs($teknisi)->get('/pengaturan')->assertForbidden();
 
-        // Super Admin tidak bisa mengelola aset/ruangan/mutasi/gedung/kategori, tetap bisa lihat halaman list
+        // Super Admin tidak bisa mengelola aset/ruangan/mutasi langsung, tetap bisa lihat halaman list
         $this->actingAs($superAdmin)->get('/aset')->assertOk();
         $this->actingAs($superAdmin)->get('/aset/create')->assertForbidden();
         $this->actingAs($superAdmin)->get('/ruangan')->assertOk();
         $this->actingAs($superAdmin)->get('/ruangan/create')->assertForbidden();
         $this->actingAs($superAdmin)->get('/mutasi')->assertOk();
-        $this->actingAs($superAdmin)->post('/pengaturan/gedung', ['code' => 'Z', 'name' => 'Gedung Z', 'floors_count' => 1])->assertForbidden();
+
+        // Super Admin maupun Admin Sarpras dapat mengelola data master Gedung & Kategori Aset; selain keduanya dilarang
+        $this->actingAs($guru)->post('/pengaturan/gedung', ['code' => 'Z', 'name' => 'Gedung Z', 'floors_count' => 1])->assertForbidden();
+        $this->actingAs($teknisi)->post('/pengaturan/kategori', ['name' => 'Uji', 'group' => 'perangkat', 'tracking_type' => 'individual'])->assertForbidden();
+
+        $this->actingAs($superAdmin)->post('/pengaturan/gedung', ['code' => 'Z1', 'name' => 'Gedung Baru', 'floors_count' => 2])->assertRedirect()->assertSessionHasNoErrors();
+        $building = \App\Models\Building::where('code', 'Z1')->firstOrFail();
+        $this->actingAs($superAdmin)->put("/pengaturan/gedung/{$building->id}", ['code' => 'Z1', 'name' => 'Gedung Diubah', 'floors_count' => 3])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Gedung Diubah', $building->fresh()->name);
+        $this->actingAs($superAdmin)->delete("/pengaturan/gedung/{$building->id}")->assertRedirect();
+
+        $this->actingAs($superAdmin)->post('/pengaturan/kategori', ['name' => 'Kategori Dinamis', 'group' => 'perangkat', 'tracking_type' => 'individual', 'min_stock' => 2])->assertRedirect()->assertSessionHasNoErrors();
+        $newCat = AssetCategory::where('name', 'Kategori Dinamis')->firstOrFail();
+        $this->actingAs($superAdmin)->put("/pengaturan/kategori/{$newCat->id}", ['name' => 'Kategori Diubah', 'group' => 'furniture', 'tracking_type' => 'bulk', 'min_stock' => 5])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Kategori Diubah', $newCat->fresh()->name);
+        $this->actingAs($superAdmin)->delete("/pengaturan/kategori/{$newCat->id}")->assertRedirect();
 
         // Admin Sarpras tidak bisa mengelola pengguna / profil sekolah
         $this->actingAs($sarpras)->put('/pengaturan/profil', [

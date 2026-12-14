@@ -112,12 +112,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/notifikasi/{id}/read', [NotificationController::class, 'read'])->name('notifications.read');
     Route::post('/notifikasi/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
 
-    // Pengaturan (Profil, Peringatan & Pengguna oleh Super Admin; Gedung & Kategori Aset oleh Admin Sarpras)
+    // Pengaturan (Profil, Peringatan & Pengguna oleh Super Admin; Gedung & Kategori Aset oleh Super Admin & Admin Sarpras)
     Route::middleware('role:super_admin,admin_sarpras')->group(function () {
         Route::get('/pengaturan', [SettingController::class, 'index'])->name('settings.index');
-    });
-
-    Route::middleware('role:admin_sarpras')->group(function () {
         Route::post('/pengaturan/gedung', [BuildingController::class, 'store'])->name('buildings.store');
         Route::put('/pengaturan/gedung/{building}', [BuildingController::class, 'update'])->name('buildings.update');
         Route::delete('/pengaturan/gedung/{building}', [BuildingController::class, 'destroy'])->name('buildings.destroy');

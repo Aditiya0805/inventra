@@ -112,7 +112,7 @@ class User extends Authenticatable
 
     public function canManageMasterData(): bool
     {
-        return $this->isSarpras();
+        return $this->isAdmin();
     }
 
     public function canManageSchoolSettings(): bool
@@ -198,7 +198,7 @@ class User extends Authenticatable
     public function roleSummary(): string
     {
         return match ($this->role) {
-            'super_admin' => 'Persetujuan peminjaman kelas, monitoring laporan & log aktivitas, serta kelola pengguna.',
+            'super_admin' => 'Persetujuan peminjaman kelas, monitoring laporan & log aktivitas, serta kelola pengguna, gedung & kategori aset.',
             'admin_sarpras' => 'Pengelolaan data aset, mutasi, ruangan, gedung, dan persetujuan peminjaman ruangan/gedung.',
             'teknisi' => 'Penanganan tiket kerusakan, perbaikan sarana prasarana, dan pembaruan kondisi fisik aset.',
             'guru' => 'Pengajuan pemesanan ruangan, peminjaman fasilitas, dan pelaporan kerusakan.',
